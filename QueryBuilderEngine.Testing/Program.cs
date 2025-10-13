@@ -1,8 +1,11 @@
 ﻿using System.Globalization;
 using MinimalResult;
+using MongoDB.Bson;
+using MongoDB.Bson.IO;
 using QueryBuilderEngine.Core.Build;
 using QueryBuilderEngine.Core.Pipeline;
 using QueryBuilderEngine.Core.Sql.Extensions;
+using QueryBuilderEngine.Providers.MongoDb;
 using QueryBuilderEngine.Providers.Sql.PgSql;
 
 namespace QueryBuilderEngine.Testing;
@@ -47,11 +50,11 @@ class Program
         });
     }
 
-    static BuiltQuery<string> Test(string query)
+    static string Test(string query)
     {
         var build = query
-          .AsQuery<string>()
-          .WithProvider<PgSqlProvider>()
+          .AsQuery<BsonArray>()
+          .WithProvider<MongoDbProvider>()
           .Build();
 
         /*
@@ -71,6 +74,9 @@ class Program
           .WithConnectionString("Wow")
           .ExecuteQueryAsync(build);*/
         
-        return build.Value;
+        return build.Value.Query.ToJson(new JsonWriterSettings()
+        {
+            Indent = true,
+        });
     }
 }

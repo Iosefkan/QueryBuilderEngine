@@ -105,19 +105,19 @@ public abstract class BaseSqlExecutionProvider : IQueryExecutionProvider<string>
             var (limitSyntax, _) = GetSqlLimitSyntax();
             Builder = new StringBuilder();
             Builder.Append("SELECT");
-            VisitDistinctExpression(Builder, queryModel.Distinct);
+            VisitDistinctExpression(queryModel.Distinct);
             if (limitSyntax is SqlLimitType.TopOffset && queryModel.Limit is { Skip: null, Take: not null })
             {
                 Builder.Append($" TOP {queryModel.Limit.Take}");
             }
-            VisitSelectExpression(Builder, queryModel.Selects);
+            VisitSelectExpression(queryModel.Selects);
             AddGroupAggregates(queryModel.Group?.Aggregates);
-            VisitFromExpression(Builder, queryModel.From);
-            VisitJoinExpression(Builder, queryModel.Joins);
-            VisitFilterExpression(Builder, queryModel.Filter);
-            VisitGroupExpression(Builder, queryModel.Group);
-            VisitSortExpression(Builder, queryModel.Sorts);
-            VisitLimitExpression(Builder, queryModel.Limit);
+            VisitFromExpression(queryModel.From);
+            VisitJoinExpression(queryModel.Joins);
+            VisitFilterExpression(queryModel.Filter);
+            VisitGroupExpression(queryModel.Group);
+            VisitSortExpression(queryModel.Sorts);
+            VisitLimitExpression(queryModel.Limit);
 
             return new BuiltQuery<string>(Builder.ToString());
         });
@@ -144,16 +144,16 @@ public abstract class BaseSqlExecutionProvider : IQueryExecutionProvider<string>
         }
     }
 
-    public void VisitSelectExpression(in StringBuilder builder, SelectExpression[] selectExpressions)
+    public void VisitSelectExpression(in SelectExpression[] selectExpressions)
     {
-        builder.Append(" ");
+        Builder.Append(" ");
         for (int i = 0; i < selectExpressions.Length; i++)
         {
             var select = selectExpressions[i];
             Builder.Append(EscapedArray(select.Field));
             if (!string.IsNullOrEmpty(select.Alias))
             {
-                builder.Append(" AS " + EscapedValue(select.Alias));
+                Builder.Append(" AS " + EscapedValue(select.Alias));
             }
 
             if (i != selectExpressions.Length - 1)
@@ -163,16 +163,16 @@ public abstract class BaseSqlExecutionProvider : IQueryExecutionProvider<string>
         }
     }
 
-    public void VisitFromExpression(in StringBuilder builder, FromExpression fromExpression)
+    public void VisitFromExpression(in FromExpression fromExpression)
     {
-        builder.Append(" FROM " + EscapedArray(fromExpression.Values));
+        Builder.Append(" FROM " + EscapedArray(fromExpression.Values));
     }
 
-    public void VisitFilterExpression(in StringBuilder builder, FilterExpression? filterExpression)
+    public void VisitFilterExpression(in FilterExpression? filterExpression)
     {
         if (filterExpression is null) return;
-        builder.Append(" WHERE ");
-        builder.Append(AddFilterExpression(filterExpression));
+        Builder.Append(" WHERE ");
+        Builder.Append(AddFilterExpression(filterExpression));
     }
 
     private string AddFilterExpression(FilterExpression filterExpression)
@@ -203,38 +203,38 @@ public abstract class BaseSqlExecutionProvider : IQueryExecutionProvider<string>
         }
     }
 
-    public void VisitSortExpression(in StringBuilder builder, SortExpression[]? sortExpressions)
+    public void VisitSortExpression(in SortExpression[]? sortExpressions)
     {
         if (sortExpressions is null) return;
-        builder.Append(" ORDER BY");
+        Builder.Append(" ORDER BY");
         for (int i = 0; i < sortExpressions.Length; i++)
         {
             var sort = sortExpressions[i];
             var order = sort.Descending ? "DESC" : "ASC";
-            builder.Append($" {EscapedArray(sort.Field)} {order}");
+            Builder.Append($" {EscapedArray(sort.Field)} {order}");
             if (i != sortExpressions.Length - 1)
             {
-                builder.Append(',');
+                Builder.Append(',');
             }
         }
     }
 
-    public void VisitGroupExpression(in StringBuilder builder, GroupExpression? groupExpression)
+    public void VisitGroupExpression(in GroupExpression? groupExpression)
     {
         if (groupExpression is null) return;
-        builder.Append(" GROUP BY");
+        Builder.Append(" GROUP BY");
         for (int i = 0; i < groupExpression.Fields.Length; i++)
         {
             var group = groupExpression.Fields[i];
-            builder.Append($" {EscapedArray(group)}");
+            Builder.Append($" {EscapedArray(group)}");
             if (i != groupExpression.Fields.Length - 1)
             {
-                builder.Append(',');
+                Builder.Append(',');
             }
         }
     }
 
-    public void VisitJoinExpression(in StringBuilder builder, JoinExpression[]? joinExpression)
+    public void VisitJoinExpression(in JoinExpression[]? joinExpression)
     {
         if (joinExpression is null) return;
         var allowedJoins = GetAllowedJoins();
@@ -247,22 +247,22 @@ public abstract class BaseSqlExecutionProvider : IQueryExecutionProvider<string>
 
             var joinType = join.JoinType?.ToSqlJoin();
             joinType = joinType is null ? string.Empty : " " + joinType;
-            builder.Append($"{joinType} JOIN ");
-            builder.Append(EscapedArray(join.Target));
-            builder.Append(" ON ");
-            builder.Append($"{EscapedArray(join.Left)} = {EscapedArray(join.Right)}");
+            Builder.Append($"{joinType} JOIN ");
+            Builder.Append(EscapedArray(join.Target));
+            Builder.Append(" ON ");
+            Builder.Append($"{EscapedArray(join.Left)} = {EscapedArray(join.Right)}");
         }
     }
 
-    public void VisitDistinctExpression(in StringBuilder builder, DistinctExpression? distinctExpression)
+    public void VisitDistinctExpression(in DistinctExpression? distinctExpression)
     {
         if (distinctExpression is { Value: true })
         {
-            builder.Append(" DISTINCT");
+            Builder.Append(" DISTINCT");
         }
     }
 
-    public void VisitLimitExpression(in StringBuilder builder, LimitExpression? limitExpression)
+    public void VisitLimitExpression(in LimitExpression? limitExpression)
     {
         if (limitExpression is null) return;
         var (limitSyntax, isOffsetSeparate) = GetSqlLimitSyntax();
@@ -281,30 +281,30 @@ public abstract class BaseSqlExecutionProvider : IQueryExecutionProvider<string>
             case SqlLimitType.TopOffset:
                 if (take is not null && skip is not null)
                 {
-                    builder.Append($" OFFSET {skip} ROWS FETCH NEXT {take} ROWS ONLY");
+                    Builder.Append($" OFFSET {skip} ROWS FETCH NEXT {take} ROWS ONLY");
                 }
                 
                 break;
             case SqlLimitType.LimitOffset:
                 if (take is not null)
                 {
-                    builder.Append($" LIMIT {take}");
+                    Builder.Append($" LIMIT {take}");
                 }
                 
                 if (skip is not null)
                 {
-                    builder.Append($" OFFSET {skip}");
+                    Builder.Append($" OFFSET {skip}");
                 }
                 break;
             case SqlLimitType.FetchOffset:
                 if (skip is not null)
                 {
-                    builder.Append($" OFFSET {skip} ROWS");
+                    Builder.Append($" OFFSET {skip} ROWS");
                 }
                 
                 if (take is not null)
                 {
-                    builder.Append($" FETCH FIRST {take} ROW ONLY");
+                    Builder.Append($" FETCH FIRST {take} ROW ONLY");
                 }
                 
                 break;

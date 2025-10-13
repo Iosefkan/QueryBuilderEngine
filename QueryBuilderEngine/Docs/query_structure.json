@@ -45,7 +45,7 @@
       }
     ]
   },
-  "sort": [{ "field":  ["name"], "desc": true }],
+  "sort": [{ "field":  ["name", "name1"], "desc": true }, { "field":  ["name", "name2"], "desc": false }],
   "limit": {
     "skip": 12,
     "take": 23
