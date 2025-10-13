@@ -1,0 +1,46 @@
+namespace MinimalResult;
+
+public partial class Result : ResultBase
+{
+    protected Exception? _exception;
+    protected bool _isSuccess;
+    protected Result() { }
+    private Result WithException(Exception exception)
+    {
+        _exception = exception;
+        _isSuccess = false;
+        return this;
+    }
+    private Result WithSuccess()
+    {
+        _isSuccess = true;
+        return this;
+    }
+    
+    public override bool IsSuccess => _isSuccess;
+    public override Exception? Exception => _exception;
+
+    public void Map(Action successAction, Action failureAction)
+    {
+        switch (IsSuccess)
+        {
+            case true:
+                successAction();
+                break;
+            case false:
+                failureAction();
+                break;
+        }
+    }
+    
+    public T Map<T>(Func<T> successAction, Func<T> failureAction)
+    {
+        switch (IsSuccess)
+        {
+            case true:
+                return successAction();
+            case false:
+                return failureAction();
+        }
+    }
+}
