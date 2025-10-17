@@ -1,8 +1,11 @@
-﻿using System.Globalization;
+﻿using System.Data;
+using System.Globalization;
 using MinimalResult;
 using MongoDB.Bson;
 using MongoDB.Bson.IO;
 using QueryBuilderEngine.Core.Build;
+using QueryBuilderEngine.Core.Merge;
+using QueryBuilderEngine.Core.Parser;
 using QueryBuilderEngine.Core.Pipeline;
 using QueryBuilderEngine.Core.Sql.Extensions;
 using QueryBuilderEngine.Providers.MongoDb;
@@ -31,8 +34,7 @@ class Program
 
     static void Test3(Result<double> test)
     {
-        test
-        .Map(Console.WriteLine,
+        test.Map(Console.WriteLine,
           () => Console.WriteLine("No result"));
     }
 
@@ -50,12 +52,38 @@ class Program
         });
     }
 
+    static void Test4(string query, string mergeQuery)
+    {
+        var parser = new QueryParser();
+        var parseResult = parser.ParseMerge(query);
+        var mergeQueryModel = parseResult.Value;
+        var mergeResult = query
+            .AsQuery<string>()
+            .WithProvider<PgSqlProvider>()
+            .WithConnectionString("mongodb://localhost:27017")
+            .AsMergeQuery()
+            .AddMergeStage(MergeType.FullInclude, 
+                query
+                    .AsQuery<BsonArray>()
+                    .WithProvider<MongoDbProvider>()
+                    .WithConnectionString("mongodb://localhost:27017"))
+            .AddMergeStage(MergeType.FullExclude, () => new DataTable(), mergeQueryModel)
+            .Execute();
+    }
+
     static string Test(string query)
     {
         var build = query
           .AsQuery<BsonArray>()
           .WithProvider<MongoDbProvider>()
           .Build();
+        
+        var build2 = query
+            .AsQuery<string>()
+            .WithProvider<PgSqlProvider>()
+            .Build();
+        
+        Console.WriteLine(build2.Value);
 
         /*
         var result1 = query

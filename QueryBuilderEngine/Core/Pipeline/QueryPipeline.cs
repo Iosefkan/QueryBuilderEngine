@@ -1,24 +1,17 @@
 using System.Data;
 using MinimalResult;
 using QueryBuilderEngine.Core.Build;
-using QueryBuilderEngine.Core.IR;
 using QueryBuilderEngine.Core.Parser;
 
 namespace QueryBuilderEngine.Core.Pipeline;
 
 public class QueryPipeline<T>
 {
-    private IQueryParser _queryParser = new QueryParser();
+    private readonly IQueryParser _queryParser = new QueryParser();
     private IQueryExecutionProvider<T>? _provider;
     
     public required string Query { get; init; }
     public string? ConnectionString { get; private set; }
-
-    public QueryPipeline<T> WithQueryParser(IQueryParser queryParser)
-    {
-        _queryParser = queryParser;
-        return this;
-    }
     
     public QueryPipeline<T> WithProvider<TP>() where TP : IQueryExecutionProvider<T>, new()
     {

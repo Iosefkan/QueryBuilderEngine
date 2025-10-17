@@ -8,6 +8,32 @@ namespace QueryBuilderEngine.Core.Parser;
 
 public sealed class QueryParser : IQueryParser
 {
+    public Result<MergeQueryModel> ParseMerge(string json)
+    {
+        JsonNode root;
+        try
+        {
+            root = JsonNode.Parse(json)!;
+        }
+        catch (Exception e)
+        {
+            return Result.Fail<MergeQueryModel>(e);
+        }
+        
+        return Result.Try(() =>
+        {
+            var model = new MergeQueryModel
+            {
+                Selects = ParseSelects(root),
+                Limit = ParseLimit(root),
+                Sorts = ParseSorts(root),
+                Filter = ParseFilter(root[DslFields.Filter]),
+                Distinct = ParseDistinct(root),
+            };
+
+            return model;
+        });
+    }
     public Result<QueryModel> Parse(string json)
     {
         JsonNode root;
