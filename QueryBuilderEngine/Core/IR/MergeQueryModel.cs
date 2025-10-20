@@ -7,4 +7,5 @@ public class MergeQueryModel
     public required SortExpression[]? Sorts { get; set; }
     public required LimitExpression? Limit { get; set; }
     public required DistinctExpression? Distinct { get; set; }
+    public required GroupExpression? Group { get; set; }
 }

@@ -14,7 +14,7 @@ public class DataTableMerger : IDataTableMerger
             MergeType.RightExclude => ExcludeFromFirst(dataTable2, dataTable1),
             MergeType.LeftExclude => ExcludeFromFirst(dataTable1, dataTable2),
             MergeType.FullExclude => MergeFullExclude(dataTable1, dataTable2),
-            _ => throw new NotImplementedException(),
+            _ => throw new NotSupportedException(),
         };
     }
 
@@ -115,7 +115,6 @@ public class DataTableMerger : IDataTableMerger
         // Result schema and all rows of the first argument.
         // Plus rows from the second argument that have at least one non-null value
         // in the columns common with the first; missing columns filled with nulls.
-
         var result = new DataTable();
         var firstCols = new List<string>();
         foreach (DataColumn col in dataTable1.Columns)

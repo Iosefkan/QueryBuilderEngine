@@ -29,6 +29,7 @@ public sealed class QueryParser : IQueryParser
                 Sorts = ParseSorts(root),
                 Filter = ParseFilter(root[DslFields.Filter]),
                 Distinct = ParseDistinct(root),
+                Group = ParseGroup(root)
             };
 
             return model;
