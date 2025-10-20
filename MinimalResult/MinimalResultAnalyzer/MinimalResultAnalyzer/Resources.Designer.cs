@@ -69,7 +69,7 @@ namespace MinimalResultAnalyzer {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to The result must be checked with IsSuccess before getting the Value.
+        ///   Looks up a localized string similar to The result must be checked with IsSuccess before getting the Value..
         /// </summary>
         internal static string MR0001MessageFormat {
             get {
@@ -78,7 +78,7 @@ namespace MinimalResultAnalyzer {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Result check not found.
+        ///   Looks up a localized string similar to Result check not found..
         /// </summary>
         internal static string MR0001Title {
             get {

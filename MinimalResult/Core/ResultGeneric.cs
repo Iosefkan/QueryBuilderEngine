@@ -18,10 +18,6 @@ public class Result<T> : Result
     }
 
     public override bool IsSuccess => _isSuccess;
-    public static explicit operator T(Result<T> result)
-    {
-        return result.Value;
-    }
     public T Value => _value ?? throw new InvalidOperationException();
 
     internal static Result<T> Success(T value)

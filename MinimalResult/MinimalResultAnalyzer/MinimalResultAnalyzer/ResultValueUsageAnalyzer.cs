@@ -1,109 +1,244 @@
 using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
 
 namespace MinimalResultAnalyzer;
 
-/// <summary>
-/// A sample analyzer that reports invalid values being used for the 'speed' parameter of the 'SetSpeed' function.
-/// To make sure that we analyze the method of the specific class, we use semantic analysis instead of the syntax tree, so this analyzer will not work if the project is not compilable.
-/// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
-public class SampleSemanticAnalyzer : DiagnosticAnalyzer
+public class ResultValueUsageAnalyzer : DiagnosticAnalyzer
 {
-    private const string CommonApiClassName = "MiminalResult.Result";
-    private const string CommonApiMethodName = "Value";
-
-    // Preferred format of DiagnosticId is Your Prefix + Number, e.g. CA1234.
     private const string DiagnosticId = "MR0001";
-
-    // Feel free to use raw strings if you don't need localization.
-    private static readonly LocalizableString Title = new LocalizableResourceString(nameof(Resources.MR0001Title),
-        Resources.ResourceManager, typeof(Resources));
-
-    // The message that will be displayed to the user.
-    private static readonly LocalizableString MessageFormat =
-        new LocalizableResourceString(nameof(Resources.MR0001MessageFormat), Resources.ResourceManager,
-            typeof(Resources));
-
-    private static readonly LocalizableString Description =
-        new LocalizableResourceString(nameof(Resources.MR0001Description), Resources.ResourceManager,
-            typeof(Resources));
-
-    // The category of the diagnostic (Design, Naming etc.).
     private const string Category = "Usage";
 
-    private static readonly DiagnosticDescriptor Rule = new(DiagnosticId, Title, MessageFormat, Category,
-        DiagnosticSeverity.Warning, isEnabledByDefault: true, description: Description);
+    private static readonly DiagnosticDescriptor Rule = new(
+        DiagnosticId,
+        title: "Accessing Result<T>.Value without IsSuccess check",
+        messageFormat: "Access 'Value' only when the corresponding 'IsSuccess' was checked",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "Access to MinimalResult.Result<T>.Value must be guarded by an IsSuccess check.");
 
-    // Keep in mind: you have to list your rules here.
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =
         ImmutableArray.Create(Rule);
 
     public override void Initialize(AnalysisContext context)
     {
-        // You must call this method to avoid analyzing generated code.
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
-
-        // You must call this method to enable the Concurrent Execution.
         context.EnableConcurrentExecution();
-
-        // Subscribe to semantic (compile time) action invocation, e.g. method invocation.
-        context.RegisterOperationAction(AnalyzeOperation, OperationKind.Invocation);
-
-        // Check other 'context.Register...' methods that might be helpful for your purposes.
+        context.RegisterOperationAction(AnalyzePropertyAccess, OperationKind.PropertyReference);
     }
 
-    /// <summary>
-    /// Executed on the completion of the semantic analysis associated with the Invocation operation.
-    /// </summary>
-    /// <param name="context">Operation context.</param>
-    private void AnalyzeOperation(OperationAnalysisContext context)
+    private static void AnalyzePropertyAccess(OperationAnalysisContext context)
     {
-        // The Roslyn architecture is based on inheritance.
-        // To get the required metadata, we should match the 'Operation' and 'Syntax' objects to the particular types,
-        // which are based on the 'OperationKind' parameter specified in the 'Register...' method.
-        if (context.Operation is not IInvocationOperation invocationOperation ||
-            context.Operation.Syntax is not InvocationExpressionSyntax invocationSyntax)
+        if (context.Operation is not IPropertyReferenceOperation propertyReference)
             return;
 
-        var methodSymbol = invocationOperation.TargetMethod;
-
-        // Check whether the method name is 'SetSpeed' and it is a member of the 'Spaceship' class.
-        if (methodSymbol.MethodKind != MethodKind.PropertyGet ||
-            (!methodSymbol.ReceiverType?.Name.Contains(CommonApiClassName) ?? false) ||
-            methodSymbol.Name != CommonApiMethodName
-           )
-            return;
-        
-        if (invocationSyntax.ArgumentList.Arguments.Count != 0)
+        var propertySymbol = propertyReference.Property;
+        if (propertySymbol.Name != "Value")
             return;
 
-        var node = invocationSyntax.Parent;
-
-        // Traverse through the syntax tree, starting with the particular 'InvocationSyntax' to the desired node.
-        var argumentSyntax = invocationSyntax.ArgumentList.Arguments.Single().Expression;
-
-        // The 'ToString' method of 'Syntax' classes returns the corresponding part of the source code.
-        var argument = argumentSyntax.ToString();
-
-        if (!int.TryParse(argument, out var actualSpeed))
+        if (propertySymbol.ContainingType is not INamedTypeSymbol containingType)
             return;
 
-        if (actualSpeed <= 299_792_458)
+        // Must be MinimalResult.Result<T>
+        if (!IsMinimalResultGeneric(containingType))
             return;
 
-        var diagnostic = Diagnostic.Create(Rule,
-            // The highlighted area in the analyzed source code. Keep it as specific as possible.
-            argumentSyntax.GetLocation(),
-            DiagnosticSeverity.Warning, null, null,
-            // The value is passed to the 'MessageFormat' argument of your rule.
-            actualSpeed);
+        // Identify the receiver symbol (local/parameter/field/property) for matching in conditions
+        var receiverSymbol = TryGetReceiverSymbol(propertyReference.Instance);
+        if (receiverSymbol is null)
+        {
+            // If we cannot confidently identify the receiver, be conservative and report
+            Report(context, propertyReference);
+            return;
+        }
 
-        // Reporting a diagnostic is the primary outcome of analyzers.
+        // Safe if inside if (r.IsSuccess) { ... }
+        if (IsWithinPositiveIsSuccessBranch(propertyReference.Syntax, receiverSymbol, propertyReference))
+            return;
+
+        // Safe if inside else { ... } of if (!r.IsSuccess) { return/throw; } pattern
+        if (IsWithinNegativeElseBranch(propertyReference.Syntax, receiverSymbol, propertyReference))
+            return;
+
+        // Safe if guarded earlier in the same block: if (!r.IsSuccess) return;
+        if (IsGuardedByEarlyReturn(propertyReference.Syntax, receiverSymbol, propertyReference))
+            return;
+
+        Report(context, propertyReference);
+    }
+
+    private static void Report(OperationAnalysisContext context, IPropertyReferenceOperation propertyReference)
+    {
+        var diagnostic = Diagnostic.Create(Rule, propertyReference.Syntax.GetLocation());
         context.ReportDiagnostic(diagnostic);
+    }
+
+    private static bool IsMinimalResultGeneric(INamedTypeSymbol type)
+    {
+        if (!type.IsGenericType)
+            return false;
+        if (type.Name != "Result")
+            return false;
+        var ns = type.ContainingNamespace?.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        // Expecting global::MinimalResult
+        return ns is not null && (ns.EndsWith("MinimalResult") || ns.EndsWith(".MinimalResult"));
+    }
+
+    private static ISymbol? TryGetReceiverSymbol(IOperation? instance)
+    {
+        return instance switch
+        {
+            ILocalReferenceOperation local => local.Local,
+            IParameterReferenceOperation param => param.Parameter,
+            IFieldReferenceOperation field => field.Field,
+            IPropertyReferenceOperation prop => prop.Property,
+            _ => null
+        };
+    }
+
+    private static bool IsWithinPositiveIsSuccessBranch(SyntaxNode valueAccessNode, ISymbol receiverSymbol, IPropertyReferenceOperation propertyReference)
+    {
+        var ifAncestor = valueAccessNode.AncestorsAndSelf().OfType<IfStatementSyntax>().FirstOrDefault();
+        if (ifAncestor is null)
+            return false;
+
+        // Access must be in the 'then' branch
+        if (!IsNodeWithin(valueAccessNode, ifAncestor.Statement))
+            return false;
+
+        return ConditionHasIsSuccessForReceiver(ifAncestor.Condition, receiverSymbol, propertyReference, expectNegation: false);
+    }
+
+    private static bool IsWithinNegativeElseBranch(SyntaxNode valueAccessNode, ISymbol receiverSymbol, IPropertyReferenceOperation propertyReference)
+    {
+        var ifAncestor = valueAccessNode.AncestorsAndSelf().OfType<IfStatementSyntax>().FirstOrDefault();
+        if (ifAncestor?.Else is null)
+            return false;
+
+        if (!IsNodeWithin(valueAccessNode, ifAncestor.Else.Statement))
+            return false;
+
+        return ConditionHasIsSuccessForReceiver(ifAncestor.Condition, receiverSymbol, propertyReference, expectNegation: true);
+    }
+
+    private static bool ConditionHasIsSuccessForReceiver(ExpressionSyntax condition, ISymbol receiverSymbol, IPropertyReferenceOperation propertyReference, bool expectNegation)
+    {
+        // Common simple forms: r.IsSuccess, !r.IsSuccess, optionally with parentheses, or combined with &&/||
+        // We search for any MemberAccessExpressionSyntax whose name is IsSuccess and whose receiver resolves to the same symbol.
+        foreach (var node in condition.DescendantNodesAndSelf())
+        {
+            if (node is MemberAccessExpressionSyntax member && member.Name.Identifier.Text == "IsSuccess")
+            {
+                if (!ReceiverMatchesSymbol(member.Expression, receiverSymbol, propertyReference))
+                    continue;
+
+                // Determine if negated directly by a unary ! applied to this access
+                var negated = member.Parent is PrefixUnaryExpressionSyntax p && p.IsKind(SyntaxKind.LogicalNotExpression);
+                if (expectNegation == negated)
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsGuardedByEarlyReturn(SyntaxNode valueAccessNode, ISymbol receiverSymbol, IPropertyReferenceOperation propertyReference)
+    {
+        // Look for pattern earlier in the same block: if (!r.IsSuccess) return; (or throw;)
+        var currentStatement = valueAccessNode.AncestorsAndSelf().OfType<StatementSyntax>().FirstOrDefault();
+        if (currentStatement?.Parent is not BlockSyntax block)
+            return false;
+
+        var statements = block.Statements;
+        var index = statements.IndexOf(currentStatement);
+        if (index <= 0)
+            return false;
+
+        for (var i = index - 1; i >= 0; i--)
+        {
+            var stmt = statements[i];
+            if (stmt is IfStatementSyntax ifStmt)
+            {
+                var hasNegatedCheck = ConditionHasIsSuccessForReceiver(ifStmt.Condition, receiverSymbol, propertyReference, expectNegation: true);
+                if (!hasNegatedCheck)
+                    continue;
+
+                // Ensure the if-body exits the current flow
+                if (IsImmediateExit(ifStmt.Statement))
+                    return true;
+            }
+
+            // Stop scanning if we meet another write to the same receiver symbol (very rough heuristic)
+            if (ReferencesReceiverSymbol(stmt, receiverSymbol, propertyReference))
+                break;
+        }
+
+        return false;
+    }
+
+    private static bool IsImmediateExit(StatementSyntax statement)
+    {
+        return statement switch
+        {
+            ReturnStatementSyntax => true,
+            ThrowStatementSyntax => true,
+            BlockSyntax block => block.Statements.Count == 1 && (block.Statements[0] is ReturnStatementSyntax || block.Statements[0] is ThrowStatementSyntax),
+            _ => false
+        };
+    }
+
+    private static bool IsNodeWithin(SyntaxNode node, SyntaxNode container)
+    {
+        return node.AncestorsAndSelf().Any(n => n == container);
+    }
+
+    private static bool ReceiverMatchesSymbol(ExpressionSyntax receiverExpression, ISymbol receiverSymbol, IPropertyReferenceOperation propertyReference)
+    {
+        // Try to get an operation for the expression to compare symbols
+        var model = propertyReference.SemanticModel;
+        if (model is null)
+            return false;
+
+        var op = model.GetOperation(receiverExpression, default);
+        var sym = op switch
+        {
+            ILocalReferenceOperation l => (ISymbol)l.Local,
+            IParameterReferenceOperation p => p.Parameter,
+            IFieldReferenceOperation f => f.Field,
+            IPropertyReferenceOperation pr => pr.Property,
+            _ => null
+        };
+
+        return SymbolEqualityComparer.Default.Equals(sym, receiverSymbol);
+    }
+
+    private static bool ReferencesReceiverSymbol(StatementSyntax statement, ISymbol receiverSymbol, IPropertyReferenceOperation propertyReference)
+    {
+        var model = propertyReference.SemanticModel;
+        if (model is null)
+            return false;
+
+        foreach (var id in statement.DescendantNodes().OfType<IdentifierNameSyntax>())
+        {
+            var op = model.GetOperation(id);
+            var sym = op switch
+            {
+                ILocalReferenceOperation l => (ISymbol)l.Local,
+                IParameterReferenceOperation p => p.Parameter,
+                IFieldReferenceOperation f => f.Field,
+                IPropertyReferenceOperation pr => pr.Property,
+                _ => null
+            };
+            if (SymbolEqualityComparer.Default.Equals(sym, receiverSymbol))
+                return true;
+        }
+
+        return false;
     }
 }
