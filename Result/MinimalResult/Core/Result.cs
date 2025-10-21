@@ -20,6 +20,18 @@ public partial class Result : ResultBase
     public override bool IsSuccess => _isSuccess;
     public override Exception? Exception => _exception;
 
+    public Result ForwardException()
+    {
+        if (IsSuccess) throw new InvalidOperationException();
+        return Fail(_exception!);
+    }
+
+    public Result<T> ForwardException<T>()
+    {
+        if (IsSuccess) throw new InvalidOperationException();
+        return Fail<T>(_exception!);
+    }
+
     public void Map(Action successAction, Action failureAction)
     {
         switch (IsSuccess)

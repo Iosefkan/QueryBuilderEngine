@@ -10,6 +10,7 @@ using QueryBuilderEngine.Core.Execution.HealthCheck;
 using QueryBuilderEngine.Core.Execution.Metadata;
 using QueryBuilderEngine.Core.IR;
 using QueryBuilderEngine.Core.IR.Filters;
+using QueryBuilderEngine.Core.Execution.Parametrization;
 
 namespace QueryBuilderEngine.Providers.MongoDb;
 
@@ -94,15 +95,14 @@ public class MongoDbProvider : IQueryExecutionProvider<BsonArray>, IDataSourceHe
             {
                 _pipeline.Add(new BsonDocument("$project", projectAfterGroup));
             }
+
+            return;
         }
-        else
+        
+        var project = BuildProject(_selects);
+        if (project is not null)
         {
-            // No $group: we can only $project from selects
-            var project = BuildProject(_selects);
-            if (project is not null)
-            {
-                _pipeline.Add(new BsonDocument("$project", project));
-            }
+            _pipeline.Add(new BsonDocument("$project", project));
         }
     }
 
@@ -159,7 +159,9 @@ public class MongoDbProvider : IQueryExecutionProvider<BsonArray>, IDataSourceHe
 
     // Execution
     public string? ConnectionString { get; set; }
-    public Result<DataTable> ExecuteQuery(BuiltQuery<BsonArray> builtQuery)
+    public Result<DataTable> ExecuteQuery(
+        BuiltQuery<BsonArray> builtQuery, 
+        List<QueryParameter>? parameters = null)
     {
         if (string.IsNullOrWhiteSpace(ConnectionString))
         {
@@ -181,12 +183,18 @@ public class MongoDbProvider : IQueryExecutionProvider<BsonArray>, IDataSourceHe
         });
     }
 
-    public Result<DataTable> ExecuteQuery(BsonArray query, QueryMetadata? queryMetadata = null)
+    public Result<DataTable> ExecuteQuery(
+        BsonArray query, 
+        QueryMetadata? queryMetadata = null, 
+        List<QueryParameter>? parameters = null)
     {
-        return ExecuteQuery(new BuiltQuery<BsonArray>(query, queryMetadata));
+        return ExecuteQuery(new BuiltQuery<BsonArray>(query, queryMetadata), parameters);
     }
 
-    public async Task<Result<DataTable>> ExecuteQueryAsync(BuiltQuery<BsonArray> builtQuery, CancellationToken token = default)
+    public async Task<Result<DataTable>> ExecuteQueryAsync(
+        BuiltQuery<BsonArray> builtQuery, 
+        List<QueryParameter>? parameters = null, 
+        CancellationToken token = default)
     {
         if (string.IsNullOrWhiteSpace(ConnectionString))
         {
@@ -209,9 +217,13 @@ public class MongoDbProvider : IQueryExecutionProvider<BsonArray>, IDataSourceHe
         });
     }
 
-    public async Task<Result<DataTable>> ExecuteQueryAsync(BsonArray query, QueryMetadata? queryMetadata = null, CancellationToken token = default)
+    public Task<Result<DataTable>> ExecuteQueryAsync(
+        BsonArray query, 
+        QueryMetadata? queryMetadata = null, 
+        List<QueryParameter>? parameters = null, 
+        CancellationToken token = default)
     {
-        return await ExecuteQueryAsync(new BuiltQuery<BsonArray>(query, queryMetadata), token);
+        return ExecuteQueryAsync(new BuiltQuery<BsonArray>(query, queryMetadata), parameters, token);
     }
     
     // Metadata

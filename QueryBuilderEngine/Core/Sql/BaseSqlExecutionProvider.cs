@@ -10,6 +10,7 @@ using QueryBuilderEngine.Core.Execution.HealthCheck;
 using QueryBuilderEngine.Core.Execution.Metadata;
 using QueryBuilderEngine.Core.IR;
 using QueryBuilderEngine.Core.IR.Filters;
+using QueryBuilderEngine.Core.Execution.Parametrization;
 using QueryBuilderEngine.Core.Sql.Attributes;
 using QueryBuilderEngine.Core.Sql.Metadata;
 
@@ -317,12 +318,17 @@ public abstract class BaseSqlExecutionProvider : IQueryExecutionProvider<string>
     protected abstract DbConnection GetConnection();
     public string? ConnectionString { get; set; }
 
-    public virtual Result<DataTable> ExecuteQuery(BuiltQuery<string> builtQuery)
+    public virtual Result<DataTable> ExecuteQuery(
+        BuiltQuery<string> builtQuery, 
+        List<QueryParameter>? parameters = null)
     {
-        return ExecuteQuery(builtQuery.Query);
+        return ExecuteQuery(builtQuery.Query, parameters: parameters);
     }
 
-    public virtual Result<DataTable> ExecuteQuery(string query, QueryMetadata? queryMetadata = null)
+    public virtual Result<DataTable> ExecuteQuery(
+        string query, 
+        QueryMetadata? queryMetadata = null, 
+        List<QueryParameter>? parameters = null)
     {
         return Result.Try(() =>
         {
@@ -342,12 +348,19 @@ public abstract class BaseSqlExecutionProvider : IQueryExecutionProvider<string>
         });
     }
 
-    public virtual async Task<Result<DataTable>> ExecuteQueryAsync(BuiltQuery<string> builtQuery, CancellationToken token = default)
+    public virtual Task<Result<DataTable>> ExecuteQueryAsync(
+        BuiltQuery<string> builtQuery, 
+        List<QueryParameter>? parameters = null, 
+        CancellationToken token = default)
     {
-        return await ExecuteQueryAsync(builtQuery.Query, builtQuery.QueryMetadata, token);
+        return ExecuteQueryAsync(builtQuery.Query, builtQuery.QueryMetadata, parameters, token);
     }
 
-    public virtual async Task<Result<DataTable>> ExecuteQueryAsync(string query, QueryMetadata? queryMetadata = null, CancellationToken token = default)
+    public virtual async Task<Result<DataTable>> ExecuteQueryAsync(
+        string query, 
+        QueryMetadata? queryMetadata = null, 
+        List<QueryParameter>? parameters = null,
+        CancellationToken token = default)
     {
         return await Result.Try(async () =>
         {

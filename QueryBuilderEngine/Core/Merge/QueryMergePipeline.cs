@@ -7,7 +7,7 @@ using QueryBuilderEngine.Core.Pipeline;
 
 namespace QueryBuilderEngine.Core.Merge;
 
-public partial class QueryMergePipeline
+public sealed partial class QueryMergePipeline
 {
     private readonly IDataTableFilterer _filterer = new DataTableFilterer();
     private readonly IDataTableMerger _merger = new DataTableMerger();
@@ -24,7 +24,7 @@ public partial class QueryMergePipeline
         return this;
     }
     
-    internal QueryMergePipeline Init<T>(QueryPipeline<T> pipeline)
+    internal QueryMergePipeline Init<T>(IQueryPipeline<T> pipeline)
     {
         _firstMergeStage = new FirstMergeStageModel
         {
@@ -33,7 +33,7 @@ public partial class QueryMergePipeline
         return this;
     }
     
-    private static Func<DataTable> PipelineWrapper<T>(QueryPipeline<T> pipeline)
+    private static Func<DataTable> PipelineWrapper<T>(IQueryPipeline<T> pipeline)
     {
         return () =>
         {
@@ -78,7 +78,7 @@ public partial class QueryMergePipeline
 
 public static class QueryPipelineExtensions
 {
-    public static QueryMergePipeline AsMergeQuery<T>(this QueryPipeline<T> queryPipeline)
+    public static QueryMergePipeline AsMergeQuery<T>(this IQueryPipeline<T> queryPipeline)
     {
         return new QueryMergePipeline().Init(queryPipeline);
     }

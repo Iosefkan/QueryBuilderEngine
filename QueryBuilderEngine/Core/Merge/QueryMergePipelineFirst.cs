@@ -5,7 +5,7 @@ using QueryBuilderEngine.Core.Pipeline;
 
 namespace QueryBuilderEngine.Core.Merge;
 
-public partial class QueryMergePipeline
+public sealed partial class QueryMergePipeline
 {
     public QueryMergePipeline AddFirstMergeStage(
         Func<DataTable> func1,
@@ -37,9 +37,9 @@ public partial class QueryMergePipeline
     
 
     public QueryMergePipeline AddFirstMergeStage<T1, T2>(
-        QueryPipeline<T1> pipeline1, 
+        IQueryPipeline<T1> pipeline1, 
         MergeType mergeType, 
-        QueryPipeline<T2> pipeline2, 
+        IQueryPipeline<T2> pipeline2, 
         MergeQueryModel? queryModel = null)
     {
         return AddFirstMergeStage(
@@ -50,7 +50,7 @@ public partial class QueryMergePipeline
     }
     
     public QueryMergePipeline AddFirstMergeStage<T>(
-        QueryPipeline<T> pipeline, 
+        IQueryPipeline<T> pipeline, 
         MergeType mergeType, 
         Func<DataTable> func, 
         MergeQueryModel? queryModel = null)
@@ -65,7 +65,7 @@ public partial class QueryMergePipeline
     public QueryMergePipeline AddFirstMergeStage<T>(
         Func<DataTable> func, 
         MergeType mergeType, 
-        QueryPipeline<T> pipeline,
+        IQueryPipeline<T> pipeline,
         MergeQueryModel? queryModel = null)
     {
         return AddFirstMergeStage(

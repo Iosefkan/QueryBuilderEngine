@@ -1,5 +1,6 @@
 ﻿using System.Data;
 using System.Globalization;
+using System.Text;
 using MinimalResult;
 using MongoDB.Bson;
 using MongoDB.Bson.IO;
@@ -9,6 +10,7 @@ using QueryBuilderEngine.Core.Parser;
 using QueryBuilderEngine.Core.Pipeline;
 using QueryBuilderEngine.Core.Sql.Extensions;
 using QueryBuilderEngine.Providers.MongoDb;
+using QueryBuilderEngine.Providers.Sql.MySql;
 using QueryBuilderEngine.Providers.Sql.PgSql;
 
 namespace QueryBuilderEngine.Testing;
@@ -17,94 +19,203 @@ class Program
 {
     static void Main(string[] args)
     {
-        var json = File.ReadAllText("..\\..\\..\\..\\QueryBuilderEngine\\Docs\\query_structure.json");
+        /*var json = File.ReadAllText("..\\..\\..\\..\\QueryBuilderEngine\\Docs\\query_structure.json");
         
-        Console.WriteLine(Test(json));
-        /*var testResult = Test();
-        Console.WriteLine(Test2(testResult));
-        Test3(testResult);*/
-    }
+        Console.WriteLine(Test(json));*/
 
-    static string Test2(Result<double> test)
-    {
-        return test
-          .Map(num => num.ToString(CultureInfo.InvariantCulture),
-            () => "No result");
-    }
-
-    static void Test3(Result<double> test)
-    {
-        test.Map(Console.WriteLine,
-          () => Console.WriteLine("No result"));
-    }
-
-    static Result<double> Test()
-    {
-        return Result.Try(() =>
+        var result = TestMerging();
+        if (result.IsSuccess)
         {
-            var num = new Random().NextDouble();
-            if (num > 0.5)
-            {
-                return num;
-            }
-
-            throw new Exception();
-        });
-    }
-
-    static void Test4(string query, string mergeQuery)
-    {
-        var parser = new QueryParser();
-        var parseResult = parser.ParseMerge(query);
-        var mergeQueryModel = parseResult.Value;
-        var mergeResult = query
-            .AsQuery<string>()
-            .WithProvider<PgSqlProvider>()
-            .WithConnectionString("mongodb://localhost:27017")
-            .AsMergeQuery()
-            .AddMergeStage(MergeType.FullInclude, 
-                query
-                    .AsQuery<BsonArray>()
-                    .WithProvider<MongoDbProvider>()
-                    .WithConnectionString("mongodb://localhost:27017"))
-            .AddMergeStage(MergeType.FullExclude, () => new DataTable(), mergeQueryModel)
-            .Execute();
+            PrintTable(result.Value);
+        }
     }
 
     static string Test(string query)
     {
         var build = query
-          .AsQuery<BsonArray>()
-          .WithProvider<MongoDbProvider>()
-          .Build();
-        
-        var build2 = query
             .AsQuery<string>()
             .WithProvider<PgSqlProvider>()
             .Build();
-        
-        Console.WriteLine(build2.Value);
 
-        /*
-        var result1 = query
-          .AsQuery<string>()
-          .WithProvider<PgSqlProvider>()
-          .WithConnectionString("Wow")
-          .Execute();
-        
-        var result2 =  query
-          .AsQuery<string>()
-          .WithProvider<PgSqlProvider>()
-          .WithConnectionString("Wow")
-          .ExecuteAsync();
-
-        var result3 = new PgSqlProvider()
-          .WithConnectionString("Wow")
-          .ExecuteQueryAsync(build);*/
-        
-        return build.Value.Query.ToJson(new JsonWriterSettings()
+        if (build.IsSuccess)
         {
-            Indent = true,
-        });
+            return build.Value.Query;
+        }
+        return string.Empty;
+    }
+
+
+    static Result<DataTable> TestMerging()
+    {
+        const string pgSqlConnectionString = "Host=localhost;Port=5444;Username=user;Password=password;Database=database";
+        const string mySqlConnectionString = "Server=localhost;Port=3306;User ID=user;Password=password;Database=database";
+        var query = File.ReadAllText("D:\\Projects\\QueryBuilderEngine\\QueryBuilderEngine.Testing\\TestData\\pgSql.json");
+        var mySqlQuery =
+            File.ReadAllText("D:\\Projects\\QueryBuilderEngine\\QueryBuilderEngine.Testing\\TestData\\mySql.json");
+        var pgRawQuery = File.ReadAllText("D:\\Projects\\QueryBuilderEngine\\QueryBuilderEngine.Testing\\TestData\\rawPgSqlQuery.sql");
+        
+        return query
+            .AsQuery<string>()
+            .WithProvider<PgSqlProvider>()
+            .WithConnectionString(pgSqlConnectionString)
+            .AsMergeQuery()
+            .AddMergeStage(MergeType.FullInclude, 
+                mySqlQuery
+                    .AsQuery<string>()
+                    .WithProvider<MySqlProvider>()
+                    .WithConnectionString(mySqlConnectionString))
+            .AddMergeStage(MergeType.LeftInclude, 
+                pgRawQuery.AsRawQuery()
+                    .WithProvider<PgSqlProvider>()
+                    .WithConnectionString(pgSqlConnectionString))
+            .Execute();
+    }
+
+
+    static void PrintTable(DataTable table)
+    {
+        if (table is null)
+        {
+            Console.WriteLine("<null DataTable>");
+            return;
+        }
+
+        if (table.Columns.Count == 0)
+        {
+            Console.WriteLine("<DataTable has no columns>");
+            return;
+        }
+
+        // Compute column widths (consider headers and all row values)
+        var columnWidths = new int[table.Columns.Count];
+        for (int columnIndex = 0; columnIndex < table.Columns.Count; columnIndex++)
+        {
+            columnWidths[columnIndex] = table.Columns[columnIndex].ColumnName.Length;
+        }
+
+        foreach (DataRow row in table.Rows)
+        {
+            for (int columnIndex = 0; columnIndex < table.Columns.Count; columnIndex++)
+            {
+                string cellText = FormatValue(row[columnIndex]);
+                if (cellText.Length > columnWidths[columnIndex])
+                {
+                    columnWidths[columnIndex] = cellText.Length;
+                }
+            }
+        }
+
+        string BuildSeparator(char left, char middle, char right, char fill)
+        {
+            var separatorBuilder = new StringBuilder();
+            separatorBuilder.Append(left);
+            for (int columnIndex = 0; columnIndex < table.Columns.Count; columnIndex++)
+            {
+                separatorBuilder.Append(new string(fill, columnWidths[columnIndex] + 2)); // +2 for padding spaces
+                separatorBuilder.Append(columnIndex == table.Columns.Count - 1 ? right : middle);
+            }
+            return separatorBuilder.ToString();
+        }
+
+        string FormatCell(string text, int width, bool rightAlign)
+        {
+            if (text == null)
+            {
+                text = string.Empty;
+            }
+            return rightAlign
+                ? " " + text.PadLeft(width) + " "
+                : " " + text.PadRight(width) + " ";
+        }
+
+        bool IsNumeric(object? value)
+        {
+            if (value == null || value is DBNull)
+            {
+                return false;
+            }
+            Type type = Nullable.GetUnderlyingType(value.GetType()) ?? value.GetType();
+            switch (Type.GetTypeCode(type))
+            {
+                case TypeCode.Byte:
+                case TypeCode.SByte:
+                case TypeCode.Int16:
+                case TypeCode.UInt16:
+                case TypeCode.Int32:
+                case TypeCode.UInt32:
+                case TypeCode.Int64:
+                case TypeCode.UInt64:
+                case TypeCode.Single:
+                case TypeCode.Double:
+                case TypeCode.Decimal:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        string FormatValue(object? value)
+        {
+            if (value == null || value is DBNull)
+            {
+                return "NULL";
+            }
+
+            if (value is DateTime dateTime)
+            {
+                return dateTime.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+            }
+
+            if (value is IFormattable formattable && IsNumeric(value))
+            {
+                return formattable.ToString(null, CultureInfo.InvariantCulture);
+            }
+
+            return value.ToString() ?? string.Empty;
+        }
+
+        var topBorder = BuildSeparator('+', '+', '+', '-');
+        var midBorder = BuildSeparator('+', '+', '+', '-');
+        var bottomBorder = BuildSeparator('+', '+', '+', '-');
+
+        // Header
+        var headerBuilder = new StringBuilder();
+        headerBuilder.Append('|');
+        for (int columnIndex = 0; columnIndex < table.Columns.Count; columnIndex++)
+        {
+            string headerText = table.Columns[columnIndex].ColumnName;
+            headerBuilder.Append(FormatCell(headerText, columnWidths[columnIndex], rightAlign: false));
+            headerBuilder.Append('|');
+        }
+
+        Console.WriteLine(topBorder);
+        Console.WriteLine(headerBuilder.ToString());
+        Console.WriteLine(midBorder);
+
+        // Rows
+        foreach (DataRow row in table.Rows)
+        {
+            var rowBuilder = new StringBuilder();
+            rowBuilder.Append('|');
+            for (int columnIndex = 0; columnIndex < table.Columns.Count; columnIndex++)
+            {
+                object? value = row[columnIndex];
+                string cellText = FormatValue(value);
+                bool rightAlign = IsNumeric(value);
+                rowBuilder.Append(FormatCell(cellText, columnWidths[columnIndex], rightAlign));
+                rowBuilder.Append('|');
+            }
+            Console.WriteLine(rowBuilder.ToString());
+        }
+
+        if (table.Rows.Count == 0)
+        {
+            // Still show a bottom border even for empty datasets
+            Console.WriteLine(bottomBorder);
+            Console.WriteLine("(0 rows)");
+            return;
+        }
+
+        Console.WriteLine(bottomBorder);
     }
 }

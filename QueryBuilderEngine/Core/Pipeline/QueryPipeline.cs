@@ -1,17 +1,19 @@
 using System.Data;
 using MinimalResult;
 using QueryBuilderEngine.Core.Build;
+using QueryBuilderEngine.Core.Execution.Parametrization;
 using QueryBuilderEngine.Core.Parser;
 
 namespace QueryBuilderEngine.Core.Pipeline;
 
-public class QueryPipeline<T>
+public sealed class QueryPipeline<T> : IQueryPipeline<T>
 {
     private readonly IQueryParser _queryParser = new QueryParser();
     private IQueryExecutionProvider<T>? _provider;
     
     public required string Query { get; init; }
     public string? ConnectionString { get; private set; }
+    public List<QueryParameter>? Parameters { get; private set; }
     
     public QueryPipeline<T> WithProvider<TP>() where TP : IQueryExecutionProvider<T>, new()
     {
@@ -25,17 +27,20 @@ public class QueryPipeline<T>
         return this;
     }
     
+    public QueryPipeline<T> WithParameters(List<QueryParameter> parameters)
+    {
+        Parameters = parameters;
+        return this;
+    }
+    
     public Result<BuiltQuery<T>> Build()
     {
         if (_provider is null) 
             return Result.Fail<BuiltQuery<T>>("Provider not set.");
         var model = _queryParser.Parse(Query);
-        if (!model.IsSuccess)
-        {
-            return Result.Fail<BuiltQuery<T>>(model.Exception!);
-        }
-        
-        return _provider.Build(model.Value);
+        return !model.IsSuccess 
+            ? model.ForwardException<BuiltQuery<T>>() 
+            : _provider.Build(model.Value);
     }
     
     public Result<DataTable> Execute()
@@ -46,14 +51,15 @@ public class QueryPipeline<T>
             return Result.Fail<DataTable>("Provider not set.");
         
         _provider.ConnectionString = ConnectionString;
+        
         var model = _queryParser.Parse(Query);
         if (!model.IsSuccess)
-            return Result.Fail<DataTable>(model.Exception!);
-        var build = _provider.Build(model.Value);
-        if (!build.IsSuccess)
-            return Result.Fail<DataTable>(build.Exception!);
+            return model.ForwardException<DataTable>();
         
-        return _provider.ExecuteQuery(build.Value);
+        var build = _provider.Build(model.Value);
+        return !build.IsSuccess 
+            ? build.ForwardException<DataTable>() 
+            : _provider.ExecuteQuery(build.Value, Parameters);
     }
     
     public async Task<Result<DataTable>> ExecuteAsync(CancellationToken token = default)
@@ -66,12 +72,13 @@ public class QueryPipeline<T>
         _provider.ConnectionString = ConnectionString;
         var model = _queryParser.Parse(Query);
         if (!model.IsSuccess)
-            return Result.Fail<DataTable>(model.Exception!);
+            return model.ForwardException<DataTable>();
+        
         var build = _provider.Build(model.Value);
         if (!build.IsSuccess)
-            return Result.Fail<DataTable>(build.Exception!);
+            return build.ForwardException<DataTable>();
         
-        return await _provider.ExecuteQueryAsync(build.Value, token);
+        return await _provider.ExecuteQueryAsync(build.Value, Parameters, token);
     }
 }
 

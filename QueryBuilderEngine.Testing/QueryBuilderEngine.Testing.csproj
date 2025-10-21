@@ -10,5 +10,11 @@
     <ItemGroup>
       <ProjectReference Include="..\QueryBuilderEngine\QueryBuilderEngine.csproj" />
     </ItemGroup>
+    
+    <ItemGroup>
+        <ProjectReference Include="..\Result\MinimalResultAnalyzer\MinimalResultAnalyzer.csproj"
+                          OutputItemType="Analyzer" ReferenceOutputAssembly="false">
+        </ProjectReference>
+    </ItemGroup>
 
 </Project>

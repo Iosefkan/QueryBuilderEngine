@@ -17,7 +17,7 @@
     </ItemGroup>
 
     <ItemGroup>
-      <ProjectReference Include="..\MinimalResult\MinimalResult.csproj" />
+      <ProjectReference Include="..\Result\MinimalResult\MinimalResult.csproj" />
     </ItemGroup>
 
 </Project>

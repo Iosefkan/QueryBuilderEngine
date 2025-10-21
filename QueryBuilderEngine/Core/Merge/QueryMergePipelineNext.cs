@@ -5,7 +5,7 @@ using QueryBuilderEngine.Core.Pipeline;
 
 namespace QueryBuilderEngine.Core.Merge;
 
-public partial class QueryMergePipeline
+public sealed partial class QueryMergePipeline
 {
     public QueryMergePipeline AddMergeStage(
         MergeType mergeType,
@@ -41,7 +41,7 @@ public partial class QueryMergePipeline
     
     public QueryMergePipeline AddMergeStage<T>(
         MergeType mergeType,
-        QueryPipeline<T> pipeline,
+        IQueryPipeline<T> pipeline,
         MergeQueryModel? queryModel = null)
     {
         return AddMergeStage(

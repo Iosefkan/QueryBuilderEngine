@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Data;
 using System.Globalization;
 using QueryBuilderEngine.Core.IR;
@@ -10,43 +11,41 @@ public class DataTableFilterer : IDataTableFilterer
     public DataTable Filter(DataTable dataTable, MergeQueryModel mergeQuery)
     {
         var rows = dataTable.AsEnumerable();
-
-        // 1) WHERE / Filter
+        
         if (mergeQuery.Filter is not null)
         {
             rows = rows.Where(r => EvaluateFilter(r, mergeQuery.Filter, dataTable));
         }
-
-        // 2) SELECT (projection with alias)
-        var projected = Project(rows, dataTable, mergeQuery.Selects);
-
-        // 3) DISTINCT
+        
+        var projectedTable = Project(rows, dataTable, mergeQuery.Selects);
+        var projectedRows = projectedTable.AsEnumerable().ToList();
+        
         if (mergeQuery.Distinct is { Value: true })
         {
-            projected = Distinct(projected);
+            projectedRows = Distinct(projectedRows);
         }
-
-        // 4) ORDER BY
+        
         if (mergeQuery.Sorts is { Length: > 0 })
         {
-            projected = Sort(projected, mergeQuery.Sorts);
+            projectedRows = Sort(projectedRows.ToList(), projectedTable, mergeQuery.Sorts);
         }
 
-        // 5) LIMIT (Skip/Take)
-        if (mergeQuery.Limit is not null)
+        if (mergeQuery.Limit is null)
         {
-            var limit = mergeQuery.Limit;
-            if (limit.Skip is > 0)
-            {
-                projected = projected.Skip(limit.Skip.Value);
-            }
-            if (limit.Take is >= 0)
-            {
-                projected = projected.Take(limit.Take.Value);
-            }
+            return ToDataTable(projectedRows, projectedTable);
         }
 
-        return ToDataTable(projected);
+        var limit = mergeQuery.Limit;
+        if (limit.Skip is > 0)
+        {
+            projectedRows = projectedRows.Slice(limit.Skip.Value, projectedRows.Count - limit.Skip.Value);
+        }
+        if (limit.Take is >= 0)
+        {
+            projectedRows = projectedRows.Slice(0, limit.Take.Value);
+        }
+
+        return ToDataTable(projectedRows, projectedTable);
     }
 
     private static bool EvaluateFilter(DataRow row, FilterExpression expr, DataTable table)
@@ -97,8 +96,7 @@ public class DataTableFilterer : IDataTableFilterer
             case CompareOperator.NotNull:
                 return left is not null;
         }
-
-        // All other ops may require values
+        
         var values = filter.Values;
 
         switch (filter.Operator)
@@ -124,36 +122,33 @@ public class DataTableFilterer : IDataTableFilterer
             case CompareOperator.NotBetween:
                 return Between(left, values, false);
             case CompareOperator.Starts:
-                return StringOp(left, values.First(), startsWith: true, endsWith: false, contains: false, negate: false);
+                return StartsWith(left, values.First());
             case CompareOperator.NotStarts:
-                return StringOp(left, values.First(), startsWith: true, endsWith: false, contains: false, negate: true);
+                return StartsWith(left, values.First(), true);
             case CompareOperator.Ends:
-                return StringOp(left, values.First(), startsWith: false, endsWith: true, contains: false, negate: false);
+                return EndsWith(left, values.First());
             case CompareOperator.NotEnds:
-                return StringOp(left, values.First(), startsWith: false, endsWith: true, contains: false, negate: true);
+                return EndsWith(left, values.First(), true);
             case CompareOperator.Contains:
-                return StringOp(left, values.First(), startsWith: false, endsWith: false, contains: true, negate: false);
+                return Contains(left, values.First());
             case CompareOperator.NotContains:
-                return StringOp(left, values.First(), startsWith: false, endsWith: false, contains: true, negate: true);
+                return Contains(left, values.First(), true);
             default:
-                return true;
+                throw new NotSupportedException();
         }
     }
 
     private static string? ResolveColumnName(string[] fieldPath, DataTable table)
     {
-        // Prefer dot-joined path as column name
         var joined = string.Join('.', fieldPath);
         if (table.Columns.Contains(joined)) return joined;
-
-        // Fallback: case-insensitive match
+        
         foreach (DataColumn c in table.Columns)
         {
             if (string.Equals(c.ColumnName, joined, StringComparison.OrdinalIgnoreCase))
                 return c.ColumnName;
         }
-
-        // Fallback: last segment
+        
         var last = fieldPath.Length > 0 ? fieldPath[^1] : null;
         if (last is null) return null;
         if (table.Columns.Contains(last)) return last;
@@ -170,29 +165,24 @@ public class DataTableFilterer : IDataTableFilterer
         if (left is null && rightRaw is null) return 0;
         if (left is null) return -1;
         if (rightRaw is null) return 1;
-
-        // Try numeric
+        
         if (TryConvertDecimal(left, out var ld) && decimal.TryParse(rightRaw, NumberStyles.Any, CultureInfo.InvariantCulture, out var rd))
         {
             return ld.CompareTo(rd);
         }
-
-        // Try DateTime
+        
         if (TryConvertDateTime(left, out var lt) && DateTime.TryParse(rightRaw, CultureInfo.InvariantCulture, DateTimeStyles.None, out var rt))
         {
             return lt.CompareTo(rt);
         }
-
-        // Try bool
+        
         if (TryConvertBool(left, out var lb) && bool.TryParse(rightRaw, out var rb))
         {
             return lb.CompareTo(rb);
         }
-
-        // Fallback to string comparison (case-insensitive)
+        
         var ls = Convert.ToString(left, CultureInfo.InvariantCulture) ?? string.Empty;
-        var rs = rightRaw;
-        return string.Compare(ls, rs, StringComparison.OrdinalIgnoreCase);
+        return string.Compare(ls, rightRaw, StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool InSet(object? left, IEnumerable<string> values, bool positive)
@@ -209,22 +199,34 @@ public class DataTableFilterer : IDataTableFilterer
 
     private static bool Between(object? left, string[] values, bool positive)
     {
-        if (values.Length != 2) return !positive; // invalid becomes false for Between, true for NotBetween
+        if (values.Length != 2) return !positive;
         var c1 = Compare(left, values[0]);
         var c2 = Compare(left, values[1]);
         var inside = c1 >= 0 && c2 <= 0;
         return positive ? inside : !inside;
     }
-
-    private static bool StringOp(object? left, string? right, bool startsWith, bool endsWith, bool contains, bool negate)
+    
+    private static bool StartsWith(object? left, string? right, bool negate = false)
     {
         var ls = left is null ? string.Empty : Convert.ToString(left, CultureInfo.InvariantCulture) ?? string.Empty;
         var rs = right ?? string.Empty;
-        bool res;
-        if (startsWith) res = ls.StartsWith(rs, StringComparison.OrdinalIgnoreCase);
-        else if (endsWith) res = ls.EndsWith(rs, StringComparison.OrdinalIgnoreCase);
-        else if (contains) res = ls.IndexOf(rs, StringComparison.OrdinalIgnoreCase) >= 0;
-        else res = false;
+        var res = ls.StartsWith(rs, StringComparison.OrdinalIgnoreCase);
+        return negate ? !res : res;
+    }
+
+    private static bool EndsWith(object? left, string? right, bool negate = false)
+    {
+        var ls = left is null ? string.Empty : Convert.ToString(left, CultureInfo.InvariantCulture) ?? string.Empty;
+        var rs = right ?? string.Empty;
+        var res = ls.EndsWith(rs, StringComparison.OrdinalIgnoreCase);
+        return negate ? !res : res;
+    }
+
+    private static bool Contains(object? left, string? right, bool negate = false)
+    {
+        var ls = left is null ? string.Empty : Convert.ToString(left, CultureInfo.InvariantCulture) ?? string.Empty;
+        var rs = right ?? string.Empty;
+        var res = ls.Contains(rs, StringComparison.OrdinalIgnoreCase);
         return negate ? !res : res;
     }
 
@@ -278,24 +280,23 @@ public class DataTableFilterer : IDataTableFilterer
         }
     }
 
-    private static IEnumerable<DataRow> Project(IEnumerable<DataRow> rows, DataTable source, SelectExpression[] selects)
+    private static DataTable Project(IEnumerable<DataRow> rows, DataTable source, SelectExpression[] selects)
     {
-        // Prepare column names for projection (with alias handling)
         var output = new DataTable();
-        var outCols = new List<string>();
 
         foreach (var sel in selects)
         {
-            var name = string.IsNullOrWhiteSpace(sel.Alias) ? string.Join('.', sel.Field) : sel.Alias!;
-            // Ensure unique column names in result
+            var name = string.IsNullOrWhiteSpace(sel.Alias) 
+                ? string.Join('.', sel.Field) 
+                : sel.Alias;
+            
             var finalName = name;
-            var idx = 1;
+            var id = 1;
             while (output.Columns.Contains(finalName))
             {
-                finalName = name + "_" + idx++;
+                finalName = name + "_" + id++;
             }
             output.Columns.Add(finalName, typeof(object));
-            outCols.Add(finalName);
         }
 
         foreach (var row in rows)
@@ -304,30 +305,26 @@ public class DataTableFilterer : IDataTableFilterer
             for (int i = 0; i < selects.Length; i++)
             {
                 var sel = selects[i];
-                var targetName = outCols[i];
+                var targetName = output.Columns[i].ColumnName;
                 var sourceCol = ResolveColumnName(sel.Field, source);
                 if (sourceCol is not null && source.Columns.Contains(sourceCol))
                 {
                     newRow[targetName] = row[sourceCol];
+                    continue;
                 }
-                else
-                {
-                    newRow[targetName] = DBNull.Value;
-                }
+                newRow[targetName] = DBNull.Value;
             }
             output.Rows.Add(newRow);
         }
 
-        return output.AsEnumerable();
+        return output;
     }
 
-    private static IEnumerable<DataRow> Distinct(IEnumerable<DataRow> rows)
+    private static List<DataRow> Distinct(List<DataRow> rows)
     {
-        var table = rows.FirstOrDefault()?.Table;
-        if (table is null) return rows;
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var list = new List<DataRow>();
-        foreach (var row in rows)
+        foreach (var row in rows.AsEnumerable())
         {
             var key = BuildRowKey(row);
             if (seen.Add(key))
@@ -344,61 +341,64 @@ public class DataTableFilterer : IDataTableFilterer
         for (int i = 0; i < row.Table.Columns.Count; i++)
         {
             var v = row[i];
-            values[i] = v is null || v is DBNull ? "<null>" : Convert.ToString(v, CultureInfo.InvariantCulture) ?? string.Empty;
+            values[i] = v is null or DBNull 
+                ? "<null>" 
+                : Convert.ToString(v, CultureInfo.InvariantCulture) ?? string.Empty;
         }
         return string.Join("|", values);
     }
 
-    private static IEnumerable<DataRow> Sort(IEnumerable<DataRow> rows, SortExpression[] sorts)
+    private static List<DataRow> Sort(List<DataRow> rows, DataTable source, SortExpression[] sorts)
     {
-        var table = rows.FirstOrDefault()?.Table;
-        if (table is null) return rows;
+        if (sorts is { Length: <= 0 }) return rows;
+        
         IOrderedEnumerable<DataRow>? ordered = null;
         foreach (var s in sorts)
         {
-            var col = ResolveColumnName(s.Field, table);
-            if (col is null || !table.Columns.Contains(col)) continue;
+            var col = ResolveColumnName(s.Field, source);
+            if (col is null) continue;
             Func<DataRow, object?> keySelector = r => r[col] is DBNull ? null : r[col];
             ordered = ordered is null
-                ? (s.Descending ? rows.OrderByDescending(keySelector, DataRowComparer.Instance) : rows.OrderBy(keySelector, DataRowComparer.Instance))
-                : (s.Descending ? ordered.ThenByDescending(keySelector, DataRowComparer.Instance) : ordered.ThenBy(keySelector, DataRowComparer.Instance));
+                ? s.Descending 
+                    ? rows.OrderByDescending(keySelector, DataRowComparer.Instance) 
+                    : rows.OrderBy(keySelector, DataRowComparer.Instance)
+                : s.Descending 
+                    ? ordered.ThenByDescending(keySelector, DataRowComparer.Instance) 
+                    : ordered.ThenBy(keySelector, DataRowComparer.Instance);
         }
-        return ordered ?? rows;
+        return ordered?.ToList() ?? rows;
     }
 
+    private static DataTable ToDataTable(List<DataRow> rows, DataTable source)
+    {
+        if (rows is { Count: <= 0 }) return new DataTable();
+        
+        var result = source.Clone();
+        foreach (var row in rows)
+        {
+            result.ImportRow(row);
+        }
+        return result;
+    }
+    
     private sealed class DataRowComparer : IComparer<object?>
     {
-        public static readonly DataRowComparer Instance = new DataRowComparer();
+        public static readonly DataRowComparer Instance = new();
         public int Compare(object? x, object? y)
         {
             if (x is null && y is null) return 0;
             if (x is null) return -1;
             if (y is null) return 1;
 
-            if (TryConvertDecimal(x, out var dx) && TryConvertDecimal(y, out var dy)) return dx.CompareTo(dy);
-            if (TryConvertDateTime(x, out var tx) && TryConvertDateTime(y, out var ty)) return tx.CompareTo(ty);
-            if (TryConvertBool(x, out var bx) && TryConvertBool(y, out var by)) return bx.CompareTo(by);
+            if (TryConvertDecimal(x, out var dx) && TryConvertDecimal(y, out var dy)) 
+                return dx.CompareTo(dy);
+            if (TryConvertDateTime(x, out var tx) && TryConvertDateTime(y, out var ty)) 
+                return tx.CompareTo(ty);
+            if (TryConvertBool(x, out var bx) && TryConvertBool(y, out var by)) 
+                return bx.CompareTo(by);
             var sx = Convert.ToString(x, CultureInfo.InvariantCulture) ?? string.Empty;
             var sy = Convert.ToString(y, CultureInfo.InvariantCulture) ?? string.Empty;
             return string.Compare(sx, sy, StringComparison.OrdinalIgnoreCase);
         }
-    }
-
-    private static DataTable ToDataTable(IEnumerable<DataRow> rows)
-    {
-        var first = rows.FirstOrDefault();
-        if (first is null)
-        {
-            // empty, return empty table with zero columns
-            return new DataTable();
-        }
-
-        var template = first.Table;
-        var result = template.Clone();
-        foreach (var row in rows)
-        {
-            result.ImportRow(row);
-        }
-        return result;
     }
 }

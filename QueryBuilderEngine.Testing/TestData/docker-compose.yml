@@ -1,0 +1,21 @@
+services:
+  pg_sql:
+    image: postgres:15
+    environment:
+      - POSTGRES_USER=user
+      - POSTGRES_PASSWORD=password
+      - POSTGRES_DB=database
+    ports:
+      - 5444:5432
+    volumes:
+      - ./pgSql.sql:/docker-entrypoint-initdb.d/init.sql
+  my_sql:
+    image: mysql:8
+    environment:
+      - MYSQL_USER=user
+      - MYSQL_PASSWORD=password
+      - MYSQL_DATABASE=database
+    ports:
+      - 3306:3306
+    volumes:
+      - ./mySql.sql:/docker-entrypoint-initdb.d/init.sql

@@ -66,7 +66,11 @@ public class ResultValueUsageAnalyzer : DiagnosticAnalyzer
         if (IsWithinNegativeElseBranch(propertyReference.Syntax, receiverSymbol, propertyReference))
             return;
 
-        // Safe if guarded earlier in the same block: if (!r.IsSuccess) return;
+		// Safe if within switch/switch-expression true branch on r.IsSuccess
+		if (IsWithinIsSuccessSwitchTrueBranch(propertyReference.Syntax, receiverSymbol, propertyReference))
+			return;
+
+		// Safe if guarded earlier in the same block: if (!r.IsSuccess) return;
         if (IsGuardedByEarlyReturn(propertyReference.Syntax, receiverSymbol, propertyReference))
             return;
 
@@ -193,6 +197,202 @@ public class ResultValueUsageAnalyzer : DiagnosticAnalyzer
         };
     }
 
+	private static bool IsWithinIsSuccessSwitchTrueBranch(SyntaxNode valueAccessNode, ISymbol receiverSymbol, IPropertyReferenceOperation propertyReference)
+	{
+		// Check switch statement branches (switch on bool or on the result object)
+		var section = valueAccessNode.AncestorsAndSelf().OfType<SwitchSectionSyntax>().FirstOrDefault();
+		if (section is not null && section.Parent is SwitchStatementSyntax switchStmt)
+		{
+			// Case A: switch (r.IsSuccess)
+			if (TryGetIsSuccessReceiverFromExpression(switchStmt.Expression, propertyReference, out var symbol, out var isNegated) &&
+				SymbolEqualityComparer.Default.Equals(symbol, receiverSymbol))
+			{
+				// Safe if this section has a label matching the truth branch for IsSuccess, or it's a default that implies it
+				var safeTruthValue = !isNegated; // when negated, false branch corresponds to IsSuccess==true
+				if (SectionMatchesBoolean(section, safeTruthValue) || SectionIsDefaultImplyingBoolean(switchStmt, section, safeTruthValue))
+					return true;
+			}
+			else if (ReceiverMatchesSymbol(switchStmt.Expression, receiverSymbol, propertyReference))
+			{
+				// Case B: switch (r) with property pattern { IsSuccess: true }
+				if (SectionMatchesIsSuccessPropertyPattern(section, expectedTrue: true) || SectionDefaultImpliesIsSuccessTrue(switchStmt))
+					return true;
+			}
+		}
+
+		// Check switch expression arms (switch on bool or on the result object)
+		var arm = valueAccessNode.AncestorsAndSelf().OfType<SwitchExpressionArmSyntax>().FirstOrDefault();
+		if (arm is not null)
+		{
+            if (arm.Parent is SwitchExpressionSyntax switchExpr &&
+                TryGetIsSuccessReceiverFromExpression(switchExpr.GoverningExpression, propertyReference, out var symbol, out var isNegated) &&
+                SymbolEqualityComparer.Default.Equals(symbol, receiverSymbol))
+			{
+				var safeTruthValue = !isNegated;
+				if (ArmMatchesBoolean(arm, safeTruthValue) || ArmIsDefaultImplyingBoolean(switchExpr, arm, safeTruthValue))
+					return true;
+			}
+			else if (arm.Parent is SwitchExpressionSyntax switchExpr2 && ReceiverMatchesSymbol(switchExpr2.GoverningExpression, receiverSymbol, propertyReference))
+			{
+				// switch (r) with property pattern { IsSuccess: true }
+				if (ArmMatchesIsSuccessPropertyPattern(arm, expectedTrue: true) || ArmDefaultImpliesIsSuccessTrue(switchExpr2))
+					return true;
+			}
+		}
+
+		return false;
+	}
+
+	private static bool TryGetIsSuccessReceiverFromExpression(ExpressionSyntax expr, IPropertyReferenceOperation propertyReference, out ISymbol? receiverSymbol, out bool isNegated)
+	{
+		receiverSymbol = null;
+		isNegated = false;
+
+		ExpressionSyntax candidate = expr;
+		if (expr is PrefixUnaryExpressionSyntax prefix && prefix.IsKind(SyntaxKind.LogicalNotExpression))
+		{
+			isNegated = true;
+			candidate = prefix.Operand;
+		}
+
+		if (candidate is MemberAccessExpressionSyntax member && member.Name.Identifier.Text == "IsSuccess")
+		{
+			if (propertyReference.SemanticModel is null)
+				return false;
+			var op = propertyReference.SemanticModel.GetOperation(member.Expression);
+			receiverSymbol = op switch
+			{
+				ILocalReferenceOperation l => l.Local,
+				IParameterReferenceOperation p => p.Parameter,
+				IFieldReferenceOperation f => f.Field,
+				IPropertyReferenceOperation pr => pr.Property,
+				_ => null
+			};
+			return receiverSymbol is not null;
+		}
+
+		return false;
+	}
+
+	private static bool SectionMatchesBoolean(SwitchSectionSyntax section, bool value)
+	{
+		foreach (var label in section.Labels)
+		{
+			if (label is CaseSwitchLabelSyntax { Value: LiteralExpressionSyntax lit })
+			{
+				if (lit.IsKind(value ? SyntaxKind.TrueLiteralExpression : SyntaxKind.FalseLiteralExpression))
+					return true;
+			}
+			else if (label is CasePatternSwitchLabelSyntax { Pattern: ConstantPatternSyntax { Expression: LiteralExpressionSyntax lit2 } })
+			{
+				if (lit2.IsKind(value ? SyntaxKind.TrueLiteralExpression : SyntaxKind.FalseLiteralExpression))
+					return true;
+			}
+		}
+		return false;
+	}
+
+	private static bool SectionIsDefaultImplyingBoolean(SwitchStatementSyntax switchStmt, SwitchSectionSyntax section, bool value)
+	{
+		// Default is safe only if the opposite boolean is explicitly handled somewhere else
+		var isDefaultSection = section.Labels.Any(l => l is DefaultSwitchLabelSyntax);
+		if (!isDefaultSection)
+			return false;
+
+		var oppositeHandled = switchStmt.Sections
+			.SelectMany(s => s.Labels)
+			.Any(l => l is CaseSwitchLabelSyntax { Value: LiteralExpressionSyntax lit } && lit.IsKind(value ? SyntaxKind.FalseLiteralExpression : SyntaxKind.TrueLiteralExpression)
+				   || l is CasePatternSwitchLabelSyntax { Pattern: ConstantPatternSyntax { Expression: LiteralExpressionSyntax lit2 } } && lit2.IsKind(value ? SyntaxKind.FalseLiteralExpression : SyntaxKind.TrueLiteralExpression));
+
+		return oppositeHandled;
+	}
+
+	private static bool ArmMatchesBoolean(SwitchExpressionArmSyntax arm, bool value)
+	{
+		if (arm.Pattern is ConstantPatternSyntax { Expression: LiteralExpressionSyntax lit })
+		{
+			return lit.IsKind(value ? SyntaxKind.TrueLiteralExpression : SyntaxKind.FalseLiteralExpression);
+		}
+		return false;
+	}
+
+	private static bool SectionMatchesIsSuccessPropertyPattern(SwitchSectionSyntax section, bool expectedTrue)
+	{
+		foreach (var label in section.Labels)
+		{
+			if (label is CasePatternSwitchLabelSyntax { Pattern: RecursivePatternSyntax { PropertyPatternClause: { } p } })
+			{
+				foreach (var sp in p.Subpatterns)
+				{
+					if (sp.NameColon?.Name is IdentifierNameSyntax { Identifier.Text: "IsSuccess" } &&
+						sp.Pattern is ConstantPatternSyntax { Expression: LiteralExpressionSyntax lit } &&
+						lit.IsKind(expectedTrue ? SyntaxKind.TrueLiteralExpression : SyntaxKind.FalseLiteralExpression))
+					{
+						return true;
+					}
+				}
+			}
+		}
+		return false;
+	}
+
+	private static bool SectionDefaultImpliesIsSuccessTrue(SwitchStatementSyntax switchStmt)
+	{
+		// Default implies true only if a label explicitly handles IsSuccess: false
+		var hasDefaultSection = switchStmt.Sections.Any(s => s.Labels.Any(l => l is DefaultSwitchLabelSyntax));
+		if (!hasDefaultSection)
+			return false;
+
+		var hasFalsePattern = switchStmt.Sections
+			.SelectMany(s => s.Labels)
+			.Any(l => l is CasePatternSwitchLabelSyntax { Pattern: RecursivePatternSyntax { PropertyPatternClause: { } p } } &&
+				      p.Subpatterns.Any(sp => sp.NameColon?.Name is IdentifierNameSyntax { Identifier.Text: "IsSuccess" } &&
+				      sp.Pattern is ConstantPatternSyntax { Expression: LiteralExpressionSyntax lit } && lit.IsKind(SyntaxKind.FalseLiteralExpression)));
+
+		return hasFalsePattern;
+	}
+
+	private static bool ArmMatchesIsSuccessPropertyPattern(SwitchExpressionArmSyntax arm, bool expectedTrue)
+	{
+		if (arm.Pattern is RecursivePatternSyntax { PropertyPatternClause: { } p })
+		{
+			foreach (var sp in p.Subpatterns)
+			{
+				if (sp.NameColon?.Name is IdentifierNameSyntax { Identifier.Text: "IsSuccess" } &&
+					sp.Pattern is ConstantPatternSyntax { Expression: LiteralExpressionSyntax lit } &&
+					lit.IsKind(expectedTrue ? SyntaxKind.TrueLiteralExpression : SyntaxKind.FalseLiteralExpression))
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	private static bool ArmDefaultImpliesIsSuccessTrue(SwitchExpressionSyntax switchExpr)
+	{
+		var hasDefault = switchExpr.Arms.Any(a => a.Pattern is DiscardPatternSyntax);
+		if (!hasDefault)
+			return false;
+
+		var hasFalsePattern = switchExpr.Arms.Any(a => a.Pattern is RecursivePatternSyntax { PropertyPatternClause: { } p } &&
+			p.Subpatterns.Any(sp => sp.NameColon?.Name is IdentifierNameSyntax { Identifier.Text: "IsSuccess" } &&
+			sp.Pattern is ConstantPatternSyntax { Expression: LiteralExpressionSyntax lit } && lit.IsKind(SyntaxKind.FalseLiteralExpression)));
+
+		return hasFalsePattern;
+	}
+
+	private static bool ArmIsDefaultImplyingBoolean(SwitchExpressionSyntax switchExpr, SwitchExpressionArmSyntax arm, bool value)
+	{
+		// Default (_) is safe only if the opposite boolean is explicitly handled in another arm
+		var isDefaultArm = arm.Pattern is DiscardPatternSyntax;
+		if (!isDefaultArm)
+			return false;
+
+		var oppositeHandled = switchExpr.Arms.Any(a => a.Pattern is ConstantPatternSyntax { Expression: LiteralExpressionSyntax lit } && lit.IsKind(value ? SyntaxKind.FalseLiteralExpression : SyntaxKind.TrueLiteralExpression));
+		return oppositeHandled;
+	}
+
     private static bool IsNodeWithin(SyntaxNode node, SyntaxNode container)
     {
         return node.AncestorsAndSelf().Any(n => n == container);
@@ -205,7 +405,7 @@ public class ResultValueUsageAnalyzer : DiagnosticAnalyzer
         if (model is null)
             return false;
 
-        var op = model.GetOperation(receiverExpression, default);
+        var op = model.GetOperation(receiverExpression);
         var sym = op switch
         {
             ILocalReferenceOperation l => (ISymbol)l.Local,
