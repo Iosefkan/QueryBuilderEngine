@@ -28,6 +28,10 @@ class Program
         {
             PrintTable(result.Value);
         }
+        else
+        {
+            Console.WriteLine(result.Exception);
+        }
     }
 
     static string Test(string query)
@@ -49,10 +53,14 @@ class Program
     {
         const string pgSqlConnectionString = "Host=localhost;Port=5444;Username=user;Password=password;Database=database";
         const string mySqlConnectionString = "Server=localhost;Port=3306;User ID=user;Password=password;Database=database";
+        const string mongodbConnectionString = "mongodb://user:password@localhost:27017";
         var query = File.ReadAllText("D:\\Projects\\QueryBuilderEngine\\QueryBuilderEngine.Testing\\TestData\\pgSql.json");
         var mySqlQuery =
             File.ReadAllText("D:\\Projects\\QueryBuilderEngine\\QueryBuilderEngine.Testing\\TestData\\mySql.json");
         var pgRawQuery = File.ReadAllText("D:\\Projects\\QueryBuilderEngine\\QueryBuilderEngine.Testing\\TestData\\rawPgSqlQuery.sql");
+        var mongodbQuery =
+            File.ReadAllText("D:\\Projects\\QueryBuilderEngine\\QueryBuilderEngine.Testing\\TestData\\mongodb.json");
+        
         
         return query
             .AsQuery<string>()
@@ -64,10 +72,15 @@ class Program
                     .AsQuery<string>()
                     .WithProvider<MySqlProvider>()
                     .WithConnectionString(mySqlConnectionString))
-            .AddMergeStage(MergeType.LeftInclude, 
+            .AddMergeStage(MergeType.FullInclude, 
                 pgRawQuery.AsRawQuery()
                     .WithProvider<PgSqlProvider>()
                     .WithConnectionString(pgSqlConnectionString))
+            .AddMergeStage(MergeType.FullInclude,
+                mongodbQuery
+                    .AsQuery<BsonArray>()
+                    .WithProvider<MongoDbProvider>()
+                    .WithConnectionString(mongodbConnectionString))
             .Execute();
     }
 

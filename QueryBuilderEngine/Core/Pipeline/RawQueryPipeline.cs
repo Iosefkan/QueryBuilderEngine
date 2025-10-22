@@ -44,6 +44,8 @@ public sealed class RawQueryPipeline<T> : IQueryPipeline<T>
             return Result.Fail<DataTable>("Connection string not set.");
         if (_provider is null) 
             return Result.Fail<DataTable>("Provider not set.");
+        
+        _provider.ConnectionString = ConnectionString;
 
         return _provider.ExecuteQuery(Query, QueryMetadata, Parameters);
     }
@@ -54,6 +56,8 @@ public sealed class RawQueryPipeline<T> : IQueryPipeline<T>
             return Result.Fail<DataTable>("Connection string not set.");
         if (_provider is null) 
             return Result.Fail<DataTable>("Provider not set.");
+        
+        _provider.ConnectionString = ConnectionString;
         
         return await _provider.ExecuteQueryAsync(Query, QueryMetadata, Parameters, token);
     }

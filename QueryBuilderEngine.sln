@@ -8,6 +8,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MinimalResult", "Result\Min
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MinimalResultAnalyzer", "Result\MinimalResultAnalyzer\MinimalResultAnalyzer.csproj", "{E609917E-3CC4-4F00-80A7-9D0D8EE49CC0}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "QueryApi", "TestService\QueryApi\QueryApi.csproj", "{0E8CF7E9-D205-4B2C-9608-ACCA59DA1196}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -30,5 +32,9 @@ Global
 		{E609917E-3CC4-4F00-80A7-9D0D8EE49CC0}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{E609917E-3CC4-4F00-80A7-9D0D8EE49CC0}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{E609917E-3CC4-4F00-80A7-9D0D8EE49CC0}.Release|Any CPU.Build.0 = Release|Any CPU
+		{0E8CF7E9-D205-4B2C-9608-ACCA59DA1196}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{0E8CF7E9-D205-4B2C-9608-ACCA59DA1196}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{0E8CF7E9-D205-4B2C-9608-ACCA59DA1196}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{0E8CF7E9-D205-4B2C-9608-ACCA59DA1196}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 EndGlobal

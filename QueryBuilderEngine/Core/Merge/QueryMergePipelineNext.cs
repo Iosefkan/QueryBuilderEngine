@@ -32,7 +32,7 @@ public sealed partial class QueryMergePipeline
         else
         {
             _currentMergeStage.NextMergeStage = mergeStage;
-            _currentMergeStage = mergeStage;
+            _currentMergeStage = _currentMergeStage.NextMergeStage;
         }
 
         return this;

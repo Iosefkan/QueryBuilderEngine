@@ -1,0 +1,19 @@
+{
+  "select": [
+    { "field": ["database", "customers", "id"], "alias": "customer_id" },
+    { "field": ["database", "customers", "name"] },
+    { "field": ["database", "customers", "age"] },
+    { "field": ["database", "customers", "city"] }
+  ],
+  "from": ["database", "customers"],
+  "filter": {
+    "field": ["database", "customers", "age"], 
+    "op": ">", 
+    "values": [20]
+  },
+  "sort": [
+    { "field": ["database", "customers", "id"], "desc": false }
+  ],
+  "limit": { "take": 50 },
+  "distinct": false
+}

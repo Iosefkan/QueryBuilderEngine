@@ -374,6 +374,9 @@ public class MongoDbProvider : IQueryExecutionProvider<BsonArray>, IDataSourceHe
             var alias = string.IsNullOrWhiteSpace(s.Alias) ? FieldAliasFromPath(path) : s.Alias!;
             doc[alias] = "$" + path;
         }
+        
+        doc["_id"] = 0;
+        
         return doc;
     }
 
@@ -443,7 +446,7 @@ public class MongoDbProvider : IQueryExecutionProvider<BsonArray>, IDataSourceHe
         return groupDoc;
     }
 
-    private static BsonDocument? BuildProjectAfterGroup(GroupExpression? group, SelectExpression[] selects, bool isDistinct)
+    private static BsonDocument BuildProjectAfterGroup(GroupExpression? group, SelectExpression[] selects, bool isDistinct)
     {
         var doc = new BsonDocument();
 
@@ -509,7 +512,9 @@ public class MongoDbProvider : IQueryExecutionProvider<BsonArray>, IDataSourceHe
             }
         }
 
-        return doc.ElementCount == 0 ? null : doc;
+        doc["_id"] = 0;
+
+        return doc;
     }
 
     private static BsonDocument? BuildSort(SortExpression[]? sorts)

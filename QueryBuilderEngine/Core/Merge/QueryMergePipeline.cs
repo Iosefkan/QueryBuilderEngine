@@ -38,7 +38,7 @@ public sealed partial class QueryMergePipeline
         return () =>
         {
             var result = pipeline.Execute();
-            if (result.IsSuccess)
+            if (!result.IsSuccess)
             {
                 throw new MergeStageException("Error while getting data for merge.", result.Exception!);
             }
