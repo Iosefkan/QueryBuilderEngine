@@ -179,7 +179,8 @@ public class MongoDbProvider : IQueryExecutionProvider<BsonArray>, IDataSourceHe
             var client = new MongoClient(ConnectionString);
             var database = client.GetDatabase(mongoMeta.Database);
             var collection = database.GetCollection<BsonDocument>(mongoMeta.Collection);
-            return ExecuteAggregate(collection, builtQuery.Query);
+            var pipeline = ApplyParameters(builtQuery.Query, parameters);
+            return ExecuteAggregate(collection, pipeline);
         });
     }
 
@@ -213,7 +214,8 @@ public class MongoDbProvider : IQueryExecutionProvider<BsonArray>, IDataSourceHe
             var client = new MongoClient(ConnectionString);
             var database = client.GetDatabase(mongoMeta.Database);
             var collection = database.GetCollection<BsonDocument>(mongoMeta.Collection);
-            return await ExecuteAggregateAsync(collection, builtQuery.Query, token);
+            var pipeline = ApplyParameters(builtQuery.Query, parameters);
+            return await ExecuteAggregateAsync(collection, pipeline, token);
         });
     }
 
@@ -289,6 +291,125 @@ public class MongoDbProvider : IQueryExecutionProvider<BsonArray>, IDataSourceHe
     }
 
     // Helpers
+    private static BsonArray ApplyParameters(BsonArray pipeline, List<QueryParameter>? parameters)
+    {
+        if (parameters is null or { Count: <= 0 })
+        {
+            return pipeline;
+        }
+
+        var paramMap = new Dictionary<string, QueryParameter>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in parameters)
+        {
+            paramMap['@' + p.Key] = p;
+        }
+
+        var cloned = new BsonArray();
+        foreach (var stage in pipeline)
+        {
+            cloned.Add(ReplaceParametersInValue(stage, paramMap));
+        }
+
+        return cloned;
+    }
+
+    private static BsonValue ReplaceParametersInValue(BsonValue value, IDictionary<string, QueryParameter> paramMap)
+    {
+        switch (value)
+        {
+            case BsonString s:
+            {
+                var raw = s.AsString;
+                if (!raw.StartsWith("@") || !paramMap.TryGetValue(raw, out var qp)) 
+                    return s;
+                var bson = ParameterToBson(qp);
+                return bson;
+            }
+            case BsonRegularExpression regex:
+            {
+                var pattern = regex.Pattern;
+                foreach (var kv in paramMap)
+                {
+                    var key = kv.Key;
+                    if (!key.StartsWith("@")) continue;
+                    if (pattern.Contains(key, StringComparison.Ordinal))
+                    {
+                        var val = ConvertParameterToRegexString(kv.Value);
+                        pattern = pattern.Replace(key, val, StringComparison.Ordinal);
+                    }
+                }
+                return new BsonRegularExpression(pattern, regex.Options);
+            }
+            case BsonDocument doc:
+            {
+                var newDoc = new BsonDocument();
+                foreach (var el in doc)
+                {
+                    var replaced = ReplaceParametersInValue(el.Value, paramMap);
+                    newDoc[el.Name] = replaced;
+                }
+                return newDoc;
+            }
+            case BsonArray arr:
+            {
+                var newArr = new BsonArray();
+                foreach (var item in arr)
+                {
+                    var replaced = ReplaceParametersInValue(item, paramMap);
+                    if (replaced is BsonArray inner)
+                    {
+                        foreach (var innerItem in inner)
+                        {
+                            newArr.Add(innerItem);
+                        }
+
+                        continue;
+                    }
+
+                    newArr.Add(replaced);
+                }
+                return newArr;
+            }
+            default:
+                return value;
+        }
+    }
+
+    private static BsonValue ParameterToBson(in QueryParameter parameter)
+    {
+        return parameter.Type switch
+        {
+            QueryParameterType.String => new BsonString(parameter.Value),
+            QueryParameterType.Boolean => new BsonBoolean(bool.Parse(parameter.Value)),
+            QueryParameterType.DateTime => new BsonDateTime(DateTime.Parse(parameter.Value)),
+            QueryParameterType.Number => ParseNumber(parameter.Value),
+            QueryParameterType.StringArray => new BsonArray(parameter.Value.Split(';').Select(v => new BsonString(v))),
+            QueryParameterType.NumberArray => new BsonArray(parameter.Value.Split(';').Select(ParseNumber)),
+            QueryParameterType.DateTimeArray => new BsonArray(parameter.Value.Split(';').Select(v => new BsonDateTime(DateTime.Parse(v)))),
+            _ => throw new NotSupportedException("Parameter Type is not supported.")
+        };
+    }
+
+    private static string ConvertParameterToRegexString(in QueryParameter parameter)
+    {
+        return parameter.Type switch
+        {
+            QueryParameterType.String => EscapeRegex(parameter.Value ?? string.Empty),
+            QueryParameterType.Number => EscapeRegex(parameter.Value ?? string.Empty),
+            QueryParameterType.Boolean => EscapeRegex(parameter.Value ?? string.Empty),
+            QueryParameterType.DateTime => EscapeRegex(parameter.Value ?? string.Empty),
+            _ => EscapeRegex(parameter.Value ?? string.Empty),
+        };
+    }
+
+    private static BsonValue ParseNumber(string raw)
+    {
+        if (long.TryParse(raw, out var l)) 
+            return new BsonInt64(l);
+        if (double.TryParse(raw, out var d)) 
+            return new BsonDouble(d);
+        return new BsonString(raw);
+    }
     private static BsonDocument BuildFilter(FilterExpression filter)
     {
         switch (filter)

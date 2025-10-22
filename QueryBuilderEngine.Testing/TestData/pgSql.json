@@ -15,8 +15,8 @@
   ],
   "filter": {
     "field": ["public", "customers", "age"], 
-    "op": ">=", 
-    "values": [25]
+    "op": "in", 
+    "values": ["@param"]
   },
   "group": {
     "fields": [

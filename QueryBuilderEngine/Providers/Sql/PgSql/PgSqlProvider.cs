@@ -1,4 +1,5 @@
 using Npgsql;
+using QueryBuilderEngine.Core.IR.Filters;
 using QueryBuilderEngine.Core.Sql;
 using QueryBuilderEngine.Core.Sql.Attributes;
 
@@ -35,4 +36,31 @@ public class PgSqlProvider : BaseSqlExecutionProvider
                                                AND table_name=@tableName 
                                              ORDER BY column_name;
                                              """;
+    
+    
+    protected override string GetOperator(CompareOperator op, string[] values)
+    {
+        return op switch
+        {
+            CompareOperator.Equal => $"= {values[0]}",
+            CompareOperator.NotEqual => $"!= {values[0]}",
+            CompareOperator.More => $"> {values[0]}",
+            CompareOperator.Less => $"< {values[0]}",
+            CompareOperator.MoreEqual => $">= {values[0]}",
+            CompareOperator.LessEqual => $"<= {values[0]}",
+            CompareOperator.Null => "IS NULL",
+            CompareOperator.NotNull => "IS NOT NULL",
+            CompareOperator.In => $"= ANY(ARRAY[{string.Join(", ", values)}])",
+            CompareOperator.NotIn => $"= NOT ANY(ARRAY[{string.Join(", ", values)}])",
+            CompareOperator.Between => $"BETWEEN {values[0]} AND {values[1]}",
+            CompareOperator.NotBetween => $"NOT BETWEEN {values[0]} AND {values[1]}",
+            CompareOperator.Starts => $"LIKE ('{values[0]}%')",
+            CompareOperator.NotStarts => $"NOT LIKE ('{values[0]}%')",
+            CompareOperator.Ends => $"LIKE ('%{values[0]}')",
+            CompareOperator.NotEnds => $"NOT LIKE ('%{values[0]}')",
+            CompareOperator.Contains => $"LIKE ('%{values[0]}%')",
+            CompareOperator.NotContains => $"NOT LIKE ('%{values[0]}%')",
+            _ => throw new NotSupportedException("Comparison operator not supported.")
+        };
+    }
 }

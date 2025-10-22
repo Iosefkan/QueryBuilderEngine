@@ -1,6 +1,7 @@
 using System.Data;
 using System.Data.Common;
 using System.Diagnostics;
+using System.Dynamic;
 using System.Text;
 using Dapper;
 using MinimalResult;
@@ -333,17 +334,15 @@ public abstract class BaseSqlExecutionProvider : IQueryExecutionProvider<string>
         return Result.Try(() =>
         {
             using var connection = GetConnection();
-            connection.Open();
+            var definition = new CommandDefinition(
+                query, 
+                GetParameterObject(parameters),
+                commandTimeout: 30); 
             
-            using var command = connection.CreateCommand();
-            command.CommandText = query;
-            command.CommandType = CommandType.Text;
-            command.CommandTimeout = 30;
-
-            var reader = command.ExecuteReader();
+            var reader = connection.ExecuteReader(definition);
             DataTable table = new();
             table.Load(reader);
-            
+
             return table;
         });
     }
@@ -365,19 +364,47 @@ public abstract class BaseSqlExecutionProvider : IQueryExecutionProvider<string>
         return await Result.Try(async () =>
         {
             await using var connection = GetConnection();
-            await connection.OpenAsync(token);
-
-            await using var command = connection.CreateCommand();
-            command.CommandText = query;
-            command.CommandType = CommandType.Text;
-            command.CommandTimeout = 30;
-
-            var reader = await command.ExecuteReaderAsync(token);
+            var definition = new CommandDefinition(
+                query, 
+                parameters: GetParameterObject(parameters), 
+                cancellationToken: token,
+                commandTimeout: 30); 
+            
+            var reader = await connection.ExecuteReaderAsync(definition);
             DataTable table = new();
             table.Load(reader);
 
             return table;
         });
+    }
+
+    private DynamicParameters? GetParameterObject(List<QueryParameter>? parameters)
+    {
+        if (parameters is null) return null;
+        var obj = new DynamicParameters();
+
+        foreach (var parameter in parameters)
+        {
+            obj.Add(parameter.Key, GetParameterValue(parameter));
+        }
+        
+        return obj;
+    }
+    
+    
+    private object GetParameterValue(in QueryParameter parameter)
+    {
+        return parameter.Type switch
+        {
+            QueryParameterType.String => parameter.Value,
+            QueryParameterType.Boolean => bool.Parse(parameter.Value),
+            QueryParameterType.DateTime => DateTime.Parse(parameter.Value),
+            QueryParameterType.Number => int.Parse(parameter.Value),
+            QueryParameterType.StringArray => parameter.Value.Split(';').ToList(),
+            QueryParameterType.NumberArray => parameter.Value.Split(';').Select(double.Parse).ToList(),
+            QueryParameterType.DateTimeArray => parameter.Value.Split(';').Select(DateTime.Parse).ToList(),
+            _ => throw new NotSupportedException("Parameter Type is not supported."),
+        };
     }
     
     // Metadata

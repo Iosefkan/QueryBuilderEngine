@@ -5,6 +5,7 @@ using MinimalResult;
 using MongoDB.Bson;
 using MongoDB.Bson.IO;
 using QueryBuilderEngine.Core.Build;
+using QueryBuilderEngine.Core.Execution.Parametrization;
 using QueryBuilderEngine.Core.Merge;
 using QueryBuilderEngine.Core.Parser;
 using QueryBuilderEngine.Core.Pipeline;
@@ -66,6 +67,7 @@ class Program
             .AsQuery<string>()
             .WithProvider<PgSqlProvider>()
             .WithConnectionString(pgSqlConnectionString)
+            .WithParameters([new QueryParameter("param", "30;27;35;29;24", QueryParameterType.NumberArray)])
             .AsMergeQuery()
             .AddMergeStage(MergeType.FullInclude, 
                 mySqlQuery
@@ -75,24 +77,20 @@ class Program
             .AddMergeStage(MergeType.FullInclude, 
                 pgRawQuery.AsRawQuery()
                     .WithProvider<PgSqlProvider>()
-                    .WithConnectionString(pgSqlConnectionString))
+                    .WithConnectionString(pgSqlConnectionString)
+                    .WithParameters([new QueryParameter("param", "22;27;29", QueryParameterType.NumberArray)]))
             .AddMergeStage(MergeType.FullInclude,
                 mongodbQuery
                     .AsQuery<BsonArray>()
                     .WithProvider<MongoDbProvider>()
-                    .WithConnectionString(mongodbConnectionString))
+                    .WithConnectionString(mongodbConnectionString)
+                    .WithParameters([new QueryParameter("age", "23;34;27;29", QueryParameterType.NumberArray)]))
             .Execute();
     }
 
 
     static void PrintTable(DataTable table)
     {
-        if (table is null)
-        {
-            Console.WriteLine("<null DataTable>");
-            return;
-        }
-
         if (table.Columns.Count == 0)
         {
             Console.WriteLine("<DataTable has no columns>");

@@ -8,8 +8,8 @@
   "from": ["database", "customers"],
   "filter": {
     "field": ["age"],
-    "op": ">",
-    "values": [20]
+    "op": "in",
+    "values": ["@age"]
   },
   "sort": [
     { "field": ["customer_id"], "desc": false }
