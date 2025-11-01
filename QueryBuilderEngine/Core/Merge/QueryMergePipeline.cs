@@ -44,7 +44,7 @@ public sealed partial class QueryMergePipeline
     
     public Result<DataTable> Execute()
     {
-        if (_firstMergeStage is null || _currentMergeStage is null)
+        if (_firstMergeStage is null)
         {
             return new DataTable();
         }
@@ -72,7 +72,7 @@ public sealed partial class QueryMergePipeline
     
     public Task<Result<DataTable>> ExecuteAsync(CancellationToken cancellationToken = default)
     {
-        if (_firstMergeStage is null || _currentMergeStage is null)
+        if (_firstMergeStage is null)
         {
             return Task.FromResult(Result.Success(new DataTable()));
         }

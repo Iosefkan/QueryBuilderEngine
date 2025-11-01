@@ -8,6 +8,7 @@ using QueryBuilderEngine.Core.Execution.Parametrization;
 using QueryBuilderEngine.Core.IR;
 using QueryBuilderEngine.Core.IR.Filters;
 using QueryBuilderEngine.Core.Merge;
+using QueryBuilderEngine.Core.Parser;
 using QueryBuilderEngine.Core.Pipeline;
 using QueryBuilderEngine.Providers.MongoDb;
 using QueryBuilderEngine.Providers.Sql.ClickHouse;
@@ -60,6 +61,13 @@ class Program
             .WithProvider<PgSqlProvider>()
             .WithConnectionString(pgSqlConnectionString)
             .WithParameters([new QueryParameter("param", "30;27;35;29;24", QueryParameterType.NumberArray)])
+            .ExecuteAsync();*/
+        
+        /*var result = await clickhouseQuery
+            .AsQuery<string>()
+            .WithProvider<ClickHouseProvider>()
+            .WithConnectionString(clickhouseConnectionString)
+            .WithParameters([new QueryParameter("number", "12;13", QueryParameterType.NumberArray)])
             .ExecuteAsync();
         
         if (result.IsSuccess)
@@ -70,17 +78,28 @@ class Program
         {
             Console.WriteLine(result.Exception);
         }*/
+
+        var query = """
+                    {
+                      "select": [{"field": ["email"]}],
+                      "filter": {
+                        "field": ["email"],
+                        "op": "not null"
+                      }
+                    }
+                    """;
+        var result = new QueryParser().ParseMerge(query);
         
         //Console.WriteLine(Test(json));
 
-        var result = await TestMerging();
-        if (result.IsSuccess)
+        var res = await TestMerging();
+        if (res.IsSuccess)
         {
-            PrintTable(result.Value);
+            PrintTable(res.Value);
         }
         else
         {
-            Console.WriteLine(result.Exception);
+            Console.WriteLine(res.Exception);
         }
 
         /*var provider = new Db2Provider()
@@ -227,8 +246,7 @@ class Program
             Console.WriteLine("<DataTable has no columns>");
             return;
         }
-
-        // Compute column widths (consider headers and all row values)
+        
         var columnWidths = new int[table.Columns.Count];
         for (int columnIndex = 0; columnIndex < table.Columns.Count; columnIndex++)
         {
@@ -308,8 +326,7 @@ class Program
         var topBorder = BuildSeparator('+', '+', '+', '-');
         var midBorder = BuildSeparator('+', '+', '+', '-');
         var bottomBorder = BuildSeparator('+', '+', '+', '-');
-
-        // Header
+        
         var headerBuilder = new StringBuilder();
         headerBuilder.Append('|');
         for (int columnIndex = 0; columnIndex < table.Columns.Count; columnIndex++)
@@ -322,8 +339,7 @@ class Program
         Console.WriteLine(topBorder);
         Console.WriteLine(headerBuilder.ToString());
         Console.WriteLine(midBorder);
-
-        // Rows
+        
         foreach (DataRow row in table.Rows)
         {
             var rowBuilder = new StringBuilder();
@@ -341,7 +357,6 @@ class Program
 
         if (table.Rows.Count == 0)
         {
-            // Still show a bottom border even for empty datasets
             Console.WriteLine(bottomBorder);
             Console.WriteLine("(0 rows)");
             return;
