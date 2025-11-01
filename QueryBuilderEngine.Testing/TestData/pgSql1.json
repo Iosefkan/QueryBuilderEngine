@@ -1,0 +1,40 @@
+{
+  "select": [],
+  "from": {
+    "select": [
+      { "field": ["public", "customers", "id"], "alias": "customer_id" },
+      { "field": ["public", "customers", "name"] },
+      { "field": ["public", "customers", "age"] }
+    ],
+    "from": ["public", "customers"],
+    "joins": [
+      {
+        "target": ["public", "orders"],
+        "type": "left",
+        "left": ["public", "customers", "id"],
+        "right": ["public", "orders", "customer_id"]
+      }
+    ],
+    "group": {
+      "fields": [
+        ["public", "customers", "id"],
+        ["public", "customers", "name"],
+        ["public", "customers", "age"]
+      ],
+      "aggregates": [
+        { "function": "sum", "field": ["public", "orders", "total"], "alias": "total_spent" },
+        { "function": "count", "field": ["public", "orders", "id"], "alias": "orders_count" }
+      ]
+    }
+  },
+  "filter": {
+    "field": ["age"],
+    "op": "in",
+    "values": ["@param", "1", "2"]
+  },
+  "sort": [
+    { "field": ["name"], "desc": false }
+  ],
+  "limit": { "skip": 0, "take": 100 },
+  "distinct": false
+}

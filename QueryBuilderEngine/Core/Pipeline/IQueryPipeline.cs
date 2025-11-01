@@ -4,7 +4,7 @@ using QueryBuilderEngine.Core.Execution.Parametrization;
 
 namespace QueryBuilderEngine.Core.Pipeline;
 
-public interface IQueryPipeline<T>
+public interface IQueryPipeline
 {
     string? ConnectionString { get; }
     List<QueryParameter>? Parameters { get; }

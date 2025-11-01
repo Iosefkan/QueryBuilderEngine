@@ -1,7 +1,6 @@
 using System.Data;
 using System.Data.Common;
 using System.Diagnostics;
-using System.Dynamic;
 using System.Text;
 using Dapper;
 using MinimalResult;
@@ -18,7 +17,8 @@ using QueryBuilderEngine.Core.Sql.Metadata;
 namespace QueryBuilderEngine.Core.Sql;
 
 [SqlLimitSyntax(SqlLimitType.LimitOffset)]
-[AllowedJoins(JoinType.Cross, JoinType.Inner, JoinType.Left, JoinType.Right)]
+[AllowedJoins(JoinType.Cross, JoinType.Inner, JoinType.Left, JoinType.Right, JoinType.Outer)]
+[ShouldExpandArrayParameters(true)]
 public abstract class BaseSqlExecutionProvider : IQueryExecutionProvider<string>, ISqlMetadataGetter, IDataSourceHealthCheck
 {
     private (SqlLimitType, bool) GetSqlLimitSyntax()
@@ -43,6 +43,17 @@ public abstract class BaseSqlExecutionProvider : IQueryExecutionProvider<string>
         throw new InvalidOperationException();
     }
 
+    private bool ShouldExpandArrayParameters()
+    {
+        if (GetType().GetCustomAttributes(typeof(ShouldExpandArrayParametersAttribute), true)
+                .FirstOrDefault() is ShouldExpandArrayParametersAttribute attribute)
+        {
+            return attribute.ShouldExpand;
+        }
+
+        throw new InvalidOperationException();
+    }
+
     private string EscapedArray(IEnumerable<string> values) =>
         string.Join('.', values.Select(EscapedValue));
     
@@ -61,6 +72,7 @@ public abstract class BaseSqlExecutionProvider : IQueryExecutionProvider<string>
 
     protected virtual char StartEscape => '"';
     protected virtual char EndEscape => '"';
+    protected virtual string GetParameterName(string name) => $"@{name}";
     protected virtual string GetOperator(CompareOperator op, string[] values)
     {
         return op switch
@@ -112,9 +124,25 @@ public abstract class BaseSqlExecutionProvider : IQueryExecutionProvider<string>
             {
                 Builder.Append($" TOP {queryModel.Limit.Take}");
             }
-            VisitSelectExpression(queryModel.Selects);
-            AddGroupAggregates(queryModel.Group?.Aggregates);
-            VisitFromExpression(queryModel.From);
+
+            if (queryModel.Selects.Length + (queryModel.Group?.Aggregates?.Length ?? 0) == 0)
+            {
+                Builder.Append(" *");
+            }
+            else
+            {
+                VisitSelectExpression(queryModel.Selects);
+                if (queryModel is { Selects.Length: > 0, Group.Aggregates.Length: > 0})
+                {
+                    Builder.Append(", ");
+                }
+                AddGroupAggregates(queryModel.Group?.Aggregates);
+            }
+            
+            queryModel.From.Map(
+                from => VisitFromExpression(from),
+                model => HandleSubquery(model));
+            
             VisitJoinExpression(queryModel.Joins);
             VisitFilterExpression(queryModel.Filter);
             VisitGroupExpression(queryModel.Group);
@@ -125,10 +153,21 @@ public abstract class BaseSqlExecutionProvider : IQueryExecutionProvider<string>
         });
     }
 
-    private void AddGroupAggregates(AggregateExpression[]? aggregates)
+    protected virtual void HandleSubquery(in QueryModel model)
+    {
+        var globalBuilder = Builder;
+        var res = Build(model);
+        if (!res.IsSuccess)
+        {
+            throw res.Exception!;
+        }
+        Builder = globalBuilder;
+        Builder.Append(" FROM (" + res.Value + ") AS \"virtual_table\"");
+    }
+
+    protected virtual void AddGroupAggregates(in AggregateExpression[]? aggregates)
     {
         if (aggregates is null) return;
-        Builder.Append(", ");
         for (int i = 0; i < aggregates.Length; i++)
         {
             var aggr = aggregates[i];
@@ -235,6 +274,21 @@ public abstract class BaseSqlExecutionProvider : IQueryExecutionProvider<string>
             }
         }
     }
+    
+    protected virtual string GetSqlString(JoinType? joinType)
+    {
+        if (joinType is null) return string.Empty;
+        
+        return joinType switch
+        {
+            JoinType.Inner => " INNER",
+            JoinType.Left => " LEFT OUTER",
+            JoinType.Right => " RIGHT OUTER",
+            JoinType.Cross => " CROSS",
+            JoinType.Outer => " FULL OUTER",
+            _ => throw new NotSupportedException("JoinType not supported.")
+        };
+    }
 
     public void VisitJoinExpression(in JoinExpression[]? joinExpression)
     {
@@ -247,10 +301,14 @@ public abstract class BaseSqlExecutionProvider : IQueryExecutionProvider<string>
                 throw new QueryBuildException("Join type not allowed.");
             }
 
-            var joinType = join.JoinType?.ToSqlJoin();
-            joinType = joinType is null ? string.Empty : " " + joinType;
+            var joinType = GetSqlString(join.JoinType);
             Builder.Append($"{joinType} JOIN ");
             Builder.Append(EscapedArray(join.Target));
+            if (join.JoinType is JoinType.Cross)
+            {
+                continue;
+            }
+            
             Builder.Append(" ON ");
             Builder.Append($"{EscapedArray(join.Left)} = {EscapedArray(join.Right)}");
         }
@@ -333,6 +391,11 @@ public abstract class BaseSqlExecutionProvider : IQueryExecutionProvider<string>
     {
         return Result.Try(() =>
         {
+            if (ShouldExpandArrayParameters() && parameters is not null)
+            {
+                (query, parameters) = GetExpandedString(query, parameters);
+            }
+            
             using var connection = GetConnection();
             var definition = new CommandDefinition(
                 query, 
@@ -363,6 +426,11 @@ public abstract class BaseSqlExecutionProvider : IQueryExecutionProvider<string>
     {
         return await Result.Try(async () =>
         {
+            if (ShouldExpandArrayParameters() && parameters is not null)
+            {
+                (query, parameters) = GetExpandedString(query, parameters);
+            }
+            
             await using var connection = GetConnection();
             var definition = new CommandDefinition(
                 query, 
@@ -394,6 +462,18 @@ public abstract class BaseSqlExecutionProvider : IQueryExecutionProvider<string>
     
     private object GetParameterValue(in QueryParameter parameter)
     {
+        if (ShouldExpandArrayParameters())
+        {
+            return parameter.Type switch
+            {
+                QueryParameterType.String => parameter.Value,
+                QueryParameterType.Boolean => bool.Parse(parameter.Value),
+                QueryParameterType.DateTime => DateTime.Parse(parameter.Value),
+                QueryParameterType.Number => int.Parse(parameter.Value),
+                _ => throw new NotSupportedException("Parameter Type is not supported."),
+            };
+        }
+        
         return parameter.Type switch
         {
             QueryParameterType.String => parameter.Value,
@@ -406,6 +486,63 @@ public abstract class BaseSqlExecutionProvider : IQueryExecutionProvider<string>
             _ => throw new NotSupportedException("Parameter Type is not supported."),
         };
     }
+    
+
+
+    private (string, List<QueryParameter>) GetExpandedString(string query, List<QueryParameter> parameters)
+    {
+        for (int i = 0; i < parameters.Count;)
+        {
+            var parameter = parameters[i];
+            
+            if (parameter.Type is QueryParameterType.StringArray)
+            {
+                query = ExpandEnum(query, QueryParameterType.String, parameter, ref parameters);
+                parameters.RemoveAt(i);
+                continue;
+            }
+
+            if (parameter.Type is QueryParameterType.NumberArray)
+            {
+                query = ExpandEnum(query, QueryParameterType.Number, parameter, ref parameters);
+                parameters.RemoveAt(i);
+                continue;
+            }
+
+            if (parameter.Type is QueryParameterType.DateTimeArray)
+            {
+                query = ExpandEnum(query, QueryParameterType.DateTime, parameter, ref parameters);
+                parameters.RemoveAt(i);
+                continue;
+            }
+
+            i++;
+        }
+        
+        return (query, parameters);
+    }
+
+    protected virtual string ExpandEnum(
+        string query, 
+        QueryParameterType type, 
+        in QueryParameter parameter, 
+        ref List<QueryParameter> parameters)
+    {
+        var values = parameter.Value.Split(';');
+        StringBuilder builder = new();
+        for (int j = 0; j < values.Length; j++)
+        {
+            var key = $"{parameter.Key}{j + 1}";
+            builder.Append(GetParameterName(key));
+            if (j != values.Length - 1)
+            {
+                builder.Append(", ");
+            }
+            parameters.Add(new QueryParameter(key, values[j], type));
+        }
+
+        return query.Replace(GetParameterName(parameter.Key), builder.ToString());
+    } 
     
     // Metadata
     protected abstract string DatabaseQuery { get; }
@@ -431,12 +568,12 @@ public abstract class BaseSqlExecutionProvider : IQueryExecutionProvider<string>
     }
     protected abstract string ColumnQuery { get; }
 
-    public virtual async Task<IEnumerable<ColumnMetadata>> GetColumnsAsync(string dbName, string tableName, string schema, CancellationToken token = default)
+    public virtual async Task<IEnumerable<ColumnMetadata>> GetColumnsAsync(string dbName, string tableName, string scheme, CancellationToken token = default)
     {
         await using var connection = GetConnection();
         var definition = new CommandDefinition(
             ColumnQuery,
-            parameters: new { schema, dbName, tableName }, 
+            parameters: new { scheme, dbName, tableName }, 
             cancellationToken: token);
         return await connection.QueryAsync<ColumnMetadata>(definition);
     }

@@ -1,17 +1,19 @@
 using System.Data;
 using MinimalResult;
+using MinimalUnion;
 using QueryBuilderEngine.Core.Build;
 using QueryBuilderEngine.Core.Execution.Parametrization;
+using QueryBuilderEngine.Core.IR;
 using QueryBuilderEngine.Core.Parser;
 
 namespace QueryBuilderEngine.Core.Pipeline;
 
-public sealed class QueryPipeline<T> : IQueryPipeline<T>
+public sealed class QueryPipeline<T> : IQueryPipeline
 {
     private readonly IQueryParser _queryParser = new QueryParser();
     private IQueryExecutionProvider<T>? _provider;
     
-    public required string Query { get; init; }
+    public required Union<string, QueryModel>  Query { get; init; }
     public string? ConnectionString { get; private set; }
     public List<QueryParameter>? Parameters { get; private set; }
     
@@ -37,7 +39,11 @@ public sealed class QueryPipeline<T> : IQueryPipeline<T>
     {
         if (_provider is null) 
             return Result.Fail<BuiltQuery<T>>("Provider not set.");
-        var model = _queryParser.Parse(Query);
+        
+        var model = Query.Map(
+            str => _queryParser.Parse(str),
+            queryModel => queryModel);
+        
         return !model.IsSuccess 
             ? model.ForwardException<BuiltQuery<T>>() 
             : _provider.Build(model.Value);
@@ -52,7 +58,10 @@ public sealed class QueryPipeline<T> : IQueryPipeline<T>
         
         _provider.ConnectionString = ConnectionString;
         
-        var model = _queryParser.Parse(Query);
+        var model = Query.Map(
+            str => _queryParser.Parse(str),
+            queryModel => queryModel);
+        
         if (!model.IsSuccess)
             return model.ForwardException<DataTable>();
         
@@ -70,7 +79,11 @@ public sealed class QueryPipeline<T> : IQueryPipeline<T>
             return Result.Fail<DataTable>("Provider not set.");
         
         _provider.ConnectionString = ConnectionString;
-        var model = _queryParser.Parse(Query);
+        
+        var model = Query.Map(
+            str => _queryParser.Parse(str),
+            queryModel => queryModel);
+        
         if (!model.IsSuccess)
             return model.ForwardException<DataTable>();
         
@@ -86,6 +99,11 @@ public sealed class QueryPipeline<T> : IQueryPipeline<T>
 public static class QueryPipelineExtensions
 {
     public static QueryPipeline<T> AsQuery<T>(this string query)
+    {
+        return new QueryPipeline<T> { Query = query };
+    }
+    
+    public static QueryPipeline<T> AsQuery<T>(this QueryModel query)
     {
         return new QueryPipeline<T> { Query = query };
     }

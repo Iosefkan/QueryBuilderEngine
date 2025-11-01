@@ -7,9 +7,9 @@ namespace QueryBuilderEngine.Core.Merge;
 
 public sealed partial class QueryMergePipeline
 {
-    public QueryMergePipeline AddMergeStage(
+    private QueryMergePipeline AddMergeStage(
         MergeType mergeType,
-        Func<DataTable> func,
+        in TableGetterWrapper func,
         MergeQueryModel? queryModel = null)
     {
         if (_firstMergeStage is null)
@@ -38,15 +38,37 @@ public sealed partial class QueryMergePipeline
         return this;
     }
     
-    
-    public QueryMergePipeline AddMergeStage<T>(
+    public QueryMergePipeline AddMergeStage(
         MergeType mergeType,
-        IQueryPipeline<T> pipeline,
+        Func<DataTable> func,
         MergeQueryModel? queryModel = null)
     {
         return AddMergeStage(
             mergeType,
-            PipelineWrapper(pipeline), 
+            (TableGetterWrapper)func, 
+            queryModel);
+    }
+    
+    public QueryMergePipeline AddMergeStage(
+        MergeType mergeType,
+        Func<Task<DataTable>> func,
+        MergeQueryModel? queryModel = null)
+    {
+        return AddMergeStage(
+            mergeType,
+            (TableGetterWrapper)func, 
+            queryModel);
+    }
+    
+    
+    public QueryMergePipeline AddMergeStage(
+        MergeType mergeType,
+        IQueryPipeline pipeline,
+        MergeQueryModel? queryModel = null)
+    {
+        return AddMergeStage(
+            mergeType,
+            TableGetterWrapper.FromPipeline(pipeline), 
             queryModel);
     }
 }

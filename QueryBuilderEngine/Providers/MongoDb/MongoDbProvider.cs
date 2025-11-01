@@ -33,7 +33,9 @@ public class MongoDbProvider : IQueryExecutionProvider<BsonArray>, IDataSourceHe
             
             VisitDistinctExpression(queryModel.Distinct);
             VisitSelectExpression(queryModel.Selects);
-            VisitFromExpression(queryModel.From);
+            queryModel.From.Map(
+                from => VisitFromExpression(from),
+                _ => throw new QueryBuildException("Subquery is not supported for this data source."));
             VisitJoinExpression(queryModel.Joins);
             VisitFilterExpression(queryModel.Filter);
             VisitGroupExpression(queryModel.Group);
@@ -255,8 +257,7 @@ public class MongoDbProvider : IQueryExecutionProvider<BsonArray>, IDataSourceHe
         var collections = await cursor.ToListAsync(token);
         return collections.Select(c => new TableMetadata
         {
-            Schema = null,
-            Table = c.GetValue("name").AsString,
+            Name = c.GetValue("name").AsString,
         });
     }
     

@@ -4,11 +4,11 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "QueryBuilderEngine", "Query
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "QueryBuilderEngine.Testing", "QueryBuilderEngine.Testing\QueryBuilderEngine.Testing.csproj", "{27F972D4-B6D8-461A-88E8-DAA36D94FD5C}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MinimalResult", "Result\MinimalResult\MinimalResult.csproj", "{1CB388DF-078F-4169-A4A7-73C40B55ABCB}"
-EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MinimalResultAnalyzer", "Result\MinimalResultAnalyzer\MinimalResultAnalyzer.csproj", "{E609917E-3CC4-4F00-80A7-9D0D8EE49CC0}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MinimalResult", "Libraries\MinimalResult\MinimalResult.csproj", "{1CB388DF-078F-4169-A4A7-73C40B55ABCB}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "QueryApi", "TestService\QueryApi\QueryApi.csproj", "{0E8CF7E9-D205-4B2C-9608-ACCA59DA1196}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MinimalUnion", "Libraries\MinimalUnion\MinimalUnion.csproj", "{1823FA2A-1EB0-408C-BE11-873754B7812F}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -28,13 +28,13 @@ Global
 		{1CB388DF-078F-4169-A4A7-73C40B55ABCB}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{1CB388DF-078F-4169-A4A7-73C40B55ABCB}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{1CB388DF-078F-4169-A4A7-73C40B55ABCB}.Release|Any CPU.Build.0 = Release|Any CPU
-		{E609917E-3CC4-4F00-80A7-9D0D8EE49CC0}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{E609917E-3CC4-4F00-80A7-9D0D8EE49CC0}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{E609917E-3CC4-4F00-80A7-9D0D8EE49CC0}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{E609917E-3CC4-4F00-80A7-9D0D8EE49CC0}.Release|Any CPU.Build.0 = Release|Any CPU
 		{0E8CF7E9-D205-4B2C-9608-ACCA59DA1196}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{0E8CF7E9-D205-4B2C-9608-ACCA59DA1196}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{0E8CF7E9-D205-4B2C-9608-ACCA59DA1196}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{0E8CF7E9-D205-4B2C-9608-ACCA59DA1196}.Release|Any CPU.Build.0 = Release|Any CPU
+		{1823FA2A-1EB0-408C-BE11-873754B7812F}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{1823FA2A-1EB0-408C-BE11-873754B7812F}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{1823FA2A-1EB0-408C-BE11-873754B7812F}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{1823FA2A-1EB0-408C-BE11-873754B7812F}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 EndGlobal

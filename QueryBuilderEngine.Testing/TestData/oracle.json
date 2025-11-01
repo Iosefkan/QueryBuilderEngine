@@ -1,0 +1,22 @@
+{
+  "select": [
+    { "field": ["USERS", "USERNAME"], "alias": "name" },
+    { "field": ["LOCATIONS", "CITY"], "alias": "city" },
+    { "field": ["USERS", "USER_ID"], "alias": "customer_id" },
+    { "field": ["USERS", "CREATED_AT"]}
+  ],
+  "from": ["USERS"],
+  "filter": {
+    "field": ["USERS", "CREATED_AT"],
+    "op": "in",
+    "values": [":dateParam", "TO_DATE('2025-10-27 10:10:36', 'YYYY-MM-DD HH24:MI:SS')"]
+  },
+  "joins":  [
+    {
+      "target": ["LOCATIONS"],
+      "type": "LEFT",
+      "left": ["USERS", "LOCATION_ID"],
+      "right": ["LOCATIONS", "LOCATION_ID"]
+    }
+  ]
+}

@@ -65,7 +65,7 @@ public partial class Result
     {
         try
         {
-            return tryAction().ToResult();
+            return tryAction();
         }
         catch (Exception e)
         {
@@ -77,7 +77,7 @@ public partial class Result
     {
         try
         {
-            return (await tryAction()).ToResult();
+            return await tryAction();
         }
         catch (Exception e)
         {

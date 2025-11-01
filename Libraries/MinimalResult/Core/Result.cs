@@ -32,7 +32,7 @@ public partial class Result : ResultBase
         return Fail<T>(_exception!);
     }
 
-    public void Map(Action successAction, Action failureAction)
+    public void Map(Action successAction, Action<Exception> failureAction)
     {
         switch (IsSuccess)
         {
@@ -40,19 +40,19 @@ public partial class Result : ResultBase
                 successAction();
                 break;
             case false:
-                failureAction();
+                failureAction(Exception!);
                 break;
         }
     }
     
-    public T Map<T>(Func<T> successAction, Func<T> failureAction)
+    public T Map<T>(Func<T> successAction, Func<Exception, T> failureAction)
     {
         switch (IsSuccess)
         {
             case true:
                 return successAction();
             case false:
-                return failureAction();
+                return failureAction(Exception!);
         }
     }
 }

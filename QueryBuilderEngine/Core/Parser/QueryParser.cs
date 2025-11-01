@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using MinimalResult;
+using MinimalUnion;
 using QueryBuilderEngine.Core.IR;
 using QueryBuilderEngine.Core.IR.Filters;
 using QueryBuilderEngine.Core.Parser.Exceptions;
@@ -47,22 +48,24 @@ public sealed class QueryParser : IQueryParser
             return Result.Fail<QueryModel>(e);
         }
 
-        return Result.Try(() =>
-        {
-            var model = new QueryModel
-            {
-                From = ParseFrom(root),
-                Selects = ParseSelects(root),
-                Limit = ParseLimit(root),
-                Sorts = ParseSorts(root),
-                Filter = ParseFilter(root[DslFields.Filter]),
-                Group = ParseGroup(root),
-                Joins = ParseJoins(root),
-                Distinct = ParseDistinct(root),
-            };
+        return Result.Try(() => Parse(root));
+    }
 
-            return model;
-        });
+    private static QueryModel Parse(JsonNode root)
+    {
+        var model = new QueryModel
+        {
+            From = ParseFrom(root),
+            Selects = ParseSelects(root),
+            Limit = ParseLimit(root),
+            Sorts = ParseSorts(root),
+            Filter = ParseFilter(root[DslFields.Filter]),
+            Group = ParseGroup(root),
+            Joins = ParseJoins(root),
+            Distinct = ParseDistinct(root),
+        };
+
+        return model;
     }
 
     private static DistinctExpression? ParseDistinct(JsonNode root)
@@ -300,10 +303,12 @@ public sealed class QueryParser : IQueryParser
     
     private static SortExpression[]? ParseSorts(JsonNode root)
     {
+        var sortArray = root[DslFields.Sort]?.AsArray();
+        if (sortArray is null) return null;
         var sorts = new List<SortExpression>();
         try
         {
-            foreach (var node in root[DslFields.Sort]!.AsArray())
+            foreach (var node in sortArray)
             {
                 var field = node![DslFields.Field]?.AsArray() ??
                             throw new QueryParseException("Sort field required.");
@@ -325,13 +330,24 @@ public sealed class QueryParser : IQueryParser
         }
     }
     
-    private static FromExpression ParseFrom(JsonNode root)
+    private static Union<FromExpression, QueryModel> ParseFrom(JsonNode root)
     {
-        var from = root[DslFields.From]?.AsArray() ?? throw new QueryParseException("From required.");
-        var res = from!.Select(node => node!.ToString()).ToArray();
-        if (res.Length == 0)
-            throw new QueryParseException("From must contain at least one value.");
-        return new FromExpression { Values = res };
+        var from = root[DslFields.From] ?? throw new QueryParseException("From required.");
+
+        if (from is JsonObject obj)
+        {
+            return Parse(obj);
+        }
+
+        if (from is JsonArray array)
+        {
+            var res = array.Select(node => node!.ToString()).ToArray();
+            if (res.Length == 0)
+                throw new QueryParseException("From must contain at least one value.");
+            return new FromExpression { Values = res };
+        }
+        
+        throw new QueryParseException("Invalid from.");
     }
 
     private static SelectExpression[] ParseSelects(JsonNode root)

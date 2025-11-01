@@ -16,7 +16,8 @@ public class Result<T> : Result
         _isSuccess = false;
         return this;
     }
-
+    
+    public static implicit operator Result<T>(T value) => new Result<T>().WithResult(value);
     public override bool IsSuccess => _isSuccess;
     public T Value => _value ?? throw new InvalidOperationException();
 
@@ -44,18 +45,18 @@ public class Result<T> : Result
             .WithException(exception);
     }
 
-    public TR Map<TR>(Func<T, TR> successAction, Func<TR> failureAction)
+    public TR Map<TR>(Func<T, TR> successAction, Func<Exception, TR> failureAction)
     {
         switch (IsSuccess)
         {
             case true:
                 return successAction(Value);
             case false:
-                return failureAction();
+                return failureAction(Exception!);
         }
     }
     
-    public void Map(Action<T> successAction, Action failureAction)
+    public void Map(Action<T> successAction, Action<Exception> failureAction)
     {
         switch (IsSuccess)
         {
@@ -63,7 +64,7 @@ public class Result<T> : Result
                 successAction(Value);
                 break;
             case false:
-                failureAction();
+                failureAction(Exception!);
                 break;
         }
     }

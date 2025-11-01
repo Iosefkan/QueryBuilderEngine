@@ -24,43 +24,66 @@ public sealed partial class QueryMergePipeline
         return this;
     }
     
-    internal QueryMergePipeline Init<T>(IQueryPipeline<T> pipeline)
+    internal QueryMergePipeline Init(Func<Task<DataTable>> func)
     {
         _firstMergeStage = new FirstMergeStageModel
         {
-            Table = PipelineWrapper(pipeline)
+            Table = func
         };
         return this;
     }
     
-    private static Func<DataTable> PipelineWrapper<T>(IQueryPipeline<T> pipeline)
+    internal QueryMergePipeline Init(IQueryPipeline pipeline)
     {
-        return () =>
+        _firstMergeStage = new FirstMergeStageModel
         {
-            var result = pipeline.Execute();
-            if (!result.IsSuccess)
-            {
-                throw new MergeStageException("Error while getting data for merge.", result.Exception!);
-            }
-
-            return result.Value;
+            Table = TableGetterWrapper.FromPipeline(pipeline)
         };
+        return this;
     }
     
     public Result<DataTable> Execute()
     {
         if (_firstMergeStage is null || _currentMergeStage is null)
         {
-            return new DataTable().ToResult();
+            return new DataTable();
         }
 
         return Result.Try(() =>
         {
-            DataTable current = _firstMergeStage.Table();
+            DataTable current = _firstMergeStage.Table.GetTable();
             var mergeStage = _firstMergeStage.MergeStage;
             while (mergeStage is not null)
             {
-                var table = mergeStage.Table();
+                var table = mergeStage.Table.GetTable();
+                var mergeType = mergeStage.Type;
+                current = _merger.Merge(current, table, mergeType);
+                if (mergeStage.QueryModel is not null)
+                {
+                    current = _filterer.Filter(current, mergeStage.QueryModel);
+                }
+                
+                mergeStage = mergeStage.NextMergeStage;
+            }
+
+            return current;
+        });
+    }
+    
+    public Task<Result<DataTable>> ExecuteAsync(CancellationToken cancellationToken = default)
+    {
+        if (_firstMergeStage is null || _currentMergeStage is null)
+        {
+            return Task.FromResult(Result.Success(new DataTable()));
+        }
+
+        return Result.Try(async () =>
+        {
+            DataTable current = await _firstMergeStage.Table.GetTableAsync(cancellationToken);
+            var mergeStage = _firstMergeStage.MergeStage;
+            while (mergeStage is not null)
+            {
+                var table = await mergeStage.Table.GetTableAsync(cancellationToken);
                 var mergeType = mergeStage.Type;
                 current = _merger.Merge(current, table, mergeType);
                 if (mergeStage.QueryModel is not null)
@@ -78,7 +101,7 @@ public sealed partial class QueryMergePipeline
 
 public static class QueryPipelineExtensions
 {
-    public static QueryMergePipeline AsMergeQuery<T>(this IQueryPipeline<T> queryPipeline)
+    public static QueryMergePipeline AsMergeQuery(this IQueryPipeline queryPipeline)
     {
         return new QueryMergePipeline().Init(queryPipeline);
     }
@@ -89,6 +112,11 @@ public static class QueryPipelineExtensions
     }
     
     public static QueryMergePipeline AsMergeQuery(this Func<DataTable> func)
+    {
+        return new QueryMergePipeline().Init(func);
+    }
+    
+    public static QueryMergePipeline AsMergeQuery(this Func<Task<DataTable>> func)
     {
         return new QueryMergePipeline().Init(func);
     }

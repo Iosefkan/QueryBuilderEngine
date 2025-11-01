@@ -1,0 +1,13 @@
+{
+  "select": [
+    { "field": ["id"], "alias": "customer_id" },
+    { "field": ["name"] },
+    { "field": ["email"] }
+  ],
+  "from": ["testdb", "users"],
+  "filter": {
+    "field": ["id"],
+    "op": "in",
+    "values": ["{number : Array(UInt64)}", "14"]
+  }
+}

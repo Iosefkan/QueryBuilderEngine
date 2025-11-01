@@ -7,10 +7,10 @@ namespace QueryBuilderEngine.Core.Merge;
 
 public sealed partial class QueryMergePipeline
 {
-    public QueryMergePipeline AddFirstMergeStage(
-        Func<DataTable> func1,
+    private QueryMergePipeline AddFirstMergeStage(
+        in TableGetterWrapper func1,
         MergeType mergeType,
-        Func<DataTable> func2,
+        in TableGetterWrapper func2,
         MergeQueryModel? queryModel = null)
     {
         if (_firstMergeStage is not null)
@@ -35,43 +35,120 @@ public sealed partial class QueryMergePipeline
         return this;
     }
     
+    public QueryMergePipeline AddFirstMergeStage(
+        Func<DataTable> func1,
+        MergeType mergeType,
+        Func<DataTable> func2,
+        MergeQueryModel? queryModel = null)
+    {
+        return AddFirstMergeStage(
+            (TableGetterWrapper)func1, 
+            mergeType, 
+            (TableGetterWrapper)func2, 
+            queryModel);
+    }
+    
+    public QueryMergePipeline AddFirstMergeStage(
+        Func<Task<DataTable>> func1,
+        MergeType mergeType,
+        Func<Task<DataTable>> func2,
+        MergeQueryModel? queryModel = null)
+    {
+        return AddFirstMergeStage(
+            (TableGetterWrapper)func1, 
+            mergeType, 
+            (TableGetterWrapper)func2, 
+            queryModel);
+    }
+    
+    public QueryMergePipeline AddFirstMergeStage(
+        Func<DataTable> func1,
+        MergeType mergeType,
+        Func<Task<DataTable>> func2,
+        MergeQueryModel? queryModel = null)
+    {
+        return AddFirstMergeStage(
+            (TableGetterWrapper)func1, 
+            mergeType, 
+            (TableGetterWrapper)func2, 
+            queryModel);
+    }
+    
+    public QueryMergePipeline AddFirstMergeStage(
+        Func<Task<DataTable>> func1,
+        MergeType mergeType,
+        Func<DataTable> func2,
+        MergeQueryModel? queryModel = null)
+    {
+        return AddFirstMergeStage(
+            (TableGetterWrapper)func1, 
+            mergeType, 
+            (TableGetterWrapper)func2, 
+            queryModel);
+    }
 
-    public QueryMergePipeline AddFirstMergeStage<T1, T2>(
-        IQueryPipeline<T1> pipeline1, 
+    public QueryMergePipeline AddFirstMergeStage(
+        IQueryPipeline pipeline1, 
         MergeType mergeType, 
-        IQueryPipeline<T2> pipeline2, 
+        IQueryPipeline pipeline2, 
         MergeQueryModel? queryModel = null)
     {
         return AddFirstMergeStage(
-            PipelineWrapper(pipeline1), 
+            TableGetterWrapper.FromPipeline(pipeline1), 
             mergeType, 
-            PipelineWrapper(pipeline2), 
+            TableGetterWrapper.FromPipeline(pipeline2), 
             queryModel);
     }
     
-    public QueryMergePipeline AddFirstMergeStage<T>(
-        IQueryPipeline<T> pipeline, 
+    public QueryMergePipeline AddFirstMergeStage(
+        IQueryPipeline pipeline, 
         MergeType mergeType, 
         Func<DataTable> func, 
         MergeQueryModel? queryModel = null)
     {
         return AddFirstMergeStage(
-            PipelineWrapper(pipeline), 
+            TableGetterWrapper.FromPipeline(pipeline), 
             mergeType, 
             func, 
             queryModel);
     }
     
-    public QueryMergePipeline AddFirstMergeStage<T>(
+    public QueryMergePipeline AddFirstMergeStage(
+        IQueryPipeline pipeline, 
+        MergeType mergeType, 
+        Func<Task<DataTable>> func, 
+        MergeQueryModel? queryModel = null)
+    {
+        return AddFirstMergeStage(
+            TableGetterWrapper.FromPipeline(pipeline), 
+            mergeType, 
+            func, 
+            queryModel);
+    }
+    
+    public QueryMergePipeline AddFirstMergeStage(
         Func<DataTable> func, 
         MergeType mergeType, 
-        IQueryPipeline<T> pipeline,
+        IQueryPipeline pipeline,
         MergeQueryModel? queryModel = null)
     {
         return AddFirstMergeStage(
             func, 
             mergeType, 
-            PipelineWrapper(pipeline), 
+            TableGetterWrapper.FromPipeline(pipeline), 
+            queryModel);
+    }
+    
+    public QueryMergePipeline AddFirstMergeStage(
+        Func<Task<DataTable>> func, 
+        MergeType mergeType, 
+        IQueryPipeline pipeline,
+        MergeQueryModel? queryModel = null)
+    {
+        return AddFirstMergeStage(
+            func, 
+            mergeType, 
+            TableGetterWrapper.FromPipeline(pipeline), 
             queryModel);
     }
 }

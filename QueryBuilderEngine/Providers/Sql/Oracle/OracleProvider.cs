@@ -4,7 +4,7 @@ using QueryBuilderEngine.Core.Sql.Attributes;
 
 namespace QueryBuilderEngine.Providers.Sql.Oracle;
 
-[SqlLimitSyntax(SqlLimitType.LimitOffset)]
+[SqlLimitSyntax(SqlLimitType.FetchOffset)]
 public class OracleProvider : BaseSqlExecutionProvider
 {
     protected override OracleConnection GetConnection()
@@ -16,6 +16,8 @@ public class OracleProvider : BaseSqlExecutionProvider
         
         return new OracleConnection(ConnectionString);
     }
+    
+    protected override string GetParameterName(string parameterName) => $":{parameterName}";
 
     protected override string DatabaseQuery => "SELECT sys_context('userenv','instance_name') as \"name\" FROM dual";
 

@@ -5,7 +5,7 @@ using QueryBuilderEngine.Core.Execution.Parametrization;
 
 namespace QueryBuilderEngine.Core.Pipeline;
 
-public sealed class RawQueryPipeline<T> : IQueryPipeline<T>
+public sealed class RawQueryPipeline<T> : IQueryPipeline
 {
     private IQueryExecutionProvider<T>? _provider;
     

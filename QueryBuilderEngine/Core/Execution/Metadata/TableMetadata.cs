@@ -1,9 +1,7 @@
-using QueryBuilderEngine.Core.Execution.Metadata;
-
 namespace QueryBuilderEngine.Core.Execution.Metadata;
 
 public class TableMetadata : DataSourceMetadata
 {
-    public string? Schema { get; set; }
-    public string Table { get; set; } = null!;
+    public string Scheme { get; set; } = string.Empty;
+    public string Name { get; set; } = null!;
 }

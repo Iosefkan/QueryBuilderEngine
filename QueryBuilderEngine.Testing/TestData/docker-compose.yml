@@ -29,3 +29,49 @@ services:
     environment:
       MONGO_INITDB_ROOT_USERNAME: user
       MONGO_INITDB_ROOT_PASSWORD: password
+  clickhouse:
+    image: clickhouse:24.9
+    ports:
+      - 8123:8123
+      - 9010:9000
+    environment:
+      CLICKHOUSE_DB: testdb
+      CLICKHOUSE_USER: user
+      CLICKHOUSE_PASSWORD: password
+    volumes:
+      - ./clickhouse.sql:/docker-entrypoint-initdb.d/init.sql
+  mssql:
+    image: mcr.microsoft.com/mssql/server:2019-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Express
+      SA_PASSWORD: StrongP@ssword
+    volumes:
+      - ./mssql/entrypoint.sh:/usr/src/app/entrypoint.sh
+      - ./mssql/sql/:/usr/src/app/docker-entrypoint-initdb.d
+    working_dir: /usr/src/app
+    command: sh -c ' chmod +x ./entrypoint.sh; ./entrypoint.sh & /opt/mssql/bin/sqlservr;'
+    ports:
+      - 1433:1433
+  oracle:
+    image: hub.esmp.ru/standard/oracle-database:21.3.0-xe
+    environment:
+      - ORACLE_PWD=Password1234
+    volumes:
+      - ./volumes/oracle-data:/opt/oracle/oradata
+    ports:
+      - "1521:1521/tcp"
+    restart: unless-stopped
+  db2:
+    image: ibmcom/db2
+    privileged: true
+    restart: always
+    ports:
+      - "50000:50000"
+    environment:
+      LICENSE: accept
+      DB2INST1_PASSWORD: password
+      DBNAME: database
+      DB2COMM: TCPIP
+    volumes:
+      - ./db2.sql:/docker-entrypoint-initdb.d/init.sql

@@ -1,0 +1,14 @@
+{
+  "select": [
+    { "field": ["database", "dbo", "customers", "id"], "alias": "customer_id" },
+    { "field": ["database", "dbo", "customers", "name"] },
+    { "field": ["database", "dbo", "customers", "age"] },
+    { "field": ["database", "dbo", "customers", "city"] }
+  ],
+  "from": ["database", "dbo", "customers"],
+  "filter": {
+    "field": ["database", "dbo", "customers", "name"],
+    "op": "in",
+    "values": ["@nameParam", "'2'"]
+  }
+}
